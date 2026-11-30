@@ -49,6 +49,27 @@ def explicit_level(title):
     return levels[0] if len(levels) == 1 else ""
 
 
+# Highest first. Index only: the search's Seniority filter and dismissal rules keep
+# LEVEL_PATTERNS, where these titles stay "senior" so asking for senior still finds them.
+ABOVE_SENIOR = {
+    "principal": r"\bprincipal\b",
+    "staff": r"\bstaff\b",
+    "lead": r"\b(?:lead|tech lead|team lead)\b",
+}
+
+
+def indexed_level(title):
+    """The level stored as seniority_level: explicit_level, with the senior family split into
+    principal, staff and lead so post-retrieval can rank them above senior."""
+    level = explicit_level(title)
+    if level == "senior":
+        return next(
+            (name for name, pattern in ABOVE_SENIOR.items() if re.search(pattern, normalize(title))),
+            "senior",
+        )
+    return level or "unknown"
+
+
 def make_preference(dismissal, job):
     return DismissalPreference(
         **dismissal.model_dump(),
@@ -146,18 +167,21 @@ def matches_preference(metadata, preference):
     return False
 
 
-def prioritize_preferences(documents, feedback):
+def dismissal_matcher(feedback):
+    """metadata -> True when it matches any dismissal preference."""
     preferences = []
     for value in (feedback or {}).values():
         try:
             preferences.append(DismissalPreference.model_validate(value))
         except ValueError:
             continue  # An unreadable legacy preference must not break searching.
+    return lambda metadata: any(matches_preference(metadata, p) for p in preferences)
+
+
+def prioritize_preferences(documents, feedback):
+    matched = dismissal_matcher(feedback)
     # Stable partition: no exclusions, repeated dismissals do not compound a penalty.
-    return sorted(
-        documents,
-        key=lambda doc: any(matches_preference(doc.metadata, p) for p in preferences),
-    )
+    return sorted(documents, key=lambda doc: matched(doc.metadata))
 
 
 def load_feedback(run_id):

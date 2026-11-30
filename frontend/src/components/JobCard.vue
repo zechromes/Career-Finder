@@ -78,8 +78,8 @@ const posted = computed(() => {
         class="rounded-lg px-3 py-1 text-sm font-semibold"
         :class="fitChipClass(job.fit_category)"
         ><template v-if="job.score != null"
-          >{{ Object.keys(job.model_evaluations || {}).length ? 'Average ' : ''
-          }}{{ job.score }}/100 · </template
+          >{{ Object.keys(job.model_evaluations || {}).length ? 'Average ' : '' }}{{ job.score }}/10
+          · </template
         >{{ verdict }}</span
       ><span
         title="The original posting has not been checked for current availability."

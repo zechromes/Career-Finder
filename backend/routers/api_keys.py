@@ -1,10 +1,10 @@
-"""HTTP routes for provider API keys saved on the Settings page."""
+"""HTTP routes for provider and job-board API keys saved on the Settings page."""
 
 from typing import Literal
 from fastapi import APIRouter
 from backend.schemas.contracts import ApiKeyInput, ApiKeyStatus
 
-Provider = Literal["openai", "anthropic", "google"]
+Provider = Literal["openai", "anthropic", "google", "serpapi", "adzuna"]
 
 
 def build_router(handlers):
@@ -22,12 +22,13 @@ def build_router(handlers):
     #############################################
     # - Endpoint: PUT /api/settings/keys/{provider}
     #############################################
-    # - Description: Verify the key with the provider, then save it; saved keys override .env.
+    # - Description: Verify the key (with app_id for Adzuna) with the provider, then save it;
+    #   saved keys override .env.
     # - Output: HTTP 200 with the updated statuses; 422 when the provider rejects the key; 502
     #   when the provider cannot be reached.
     @router.put("/api/settings/keys/{provider}", response_model=list[ApiKeyStatus])
     def save_api_key(provider: Provider, body: ApiKeyInput):
-        return handlers.save(provider, body.api_key)
+        return handlers.save(provider, body.api_key, body.app_id)
 
     ################################################
     # - Endpoint: DELETE /api/settings/keys/{provider}

@@ -72,6 +72,56 @@ class EmbeddingTextTests(unittest.TestCase):
             "Python\nBuild APIs",
         )
 
+    def test_noise_section_ends_at_unrecognised_heading(self):
+        # A leading company intro must not drop sections with unfamiliar headings.
+        self.assertEqual(
+            clean_job_description(
+                "About us\nWe are Acme.\n**Your mission**\nBuild APIs.\nTech stack:\nPython, Go"
+            ),
+            "**Your mission**\nBuild APIs.\nTech stack:\nPython, Go",
+        )
+        # Unmarked short lines are perk-list items, not headings.
+        self.assertEqual(
+            clean_job_description("Build APIs.\nBenefits\nFree lunch\nGym"),
+            "Build APIs.",
+        )
+        # HTML list items inside a noise section stay dropped.
+        self.assertEqual(
+            clean_job_description(
+                "<h3>Perks</h3><ul><li>Free lunch</li><li>Gym</li></ul>"
+                "<h3>Our stack</h3><p>Python</p>"
+            ),
+            "Our stack\nPython",
+        )
+
+    def test_footer_runs_until_a_recognised_heading(self):
+        self.assertEqual(
+            clean_job_description(
+                "Build APIs.\nHow to apply\nSend your CV\nNo agencies\nRequirements\nSQL"
+            ),
+            "Build APIs.\nSQL",
+        )
+
+    def test_offer_heading_variants_are_dropped(self):
+        for heading in [
+            "Why Join the Company",
+            "Why join us?",
+            "**Why work at Acme?**",
+            "What is on offer",
+            "What's on offer:",
+            "What you'll get",
+            "Perks",
+            "Life at Acme",
+            "Our culture",
+            "The company",
+            "Belonging",
+        ]:
+            with self.subTest(heading=heading):
+                self.assertEqual(
+                    clean_job_description(f"Build APIs.\n{heading}\nFree lunch daily."),
+                    "Build APIs.",
+                )
+
     def test_missing_fields_are_safe(self):
         # Check the expected behavior: missing fields are safe.
         self.assertEqual(profile_embedding_text({}), "")
@@ -105,7 +155,9 @@ class EmbeddingBoundaryTests(unittest.TestCase):
         # Check the expected behavior: only focused text is stored and full text is restored.
         self.assertNotIn("ExampleCo", document.page_content)
         self.assertNotIn("Free lunch", document.page_content)
-        self.assertIn("Free lunch", document.metadata["original_content"])
+        # The full text is stored once, as job_description; original_content is rebuilt on read.
+        self.assertIn("Free lunch", document.metadata["job_description"])
+        self.assertNotIn("original_content", document.metadata)
         store = MagicMock()
         store._collection.count.return_value = 1
         store.similarity_search.return_value = [document]
@@ -114,6 +166,57 @@ class EmbeddingBoundaryTests(unittest.TestCase):
             result = retrieve_relevant_jobs("Technical skills: Python", "/unused")
         self.assertIn("ExampleCo", result[0].page_content)
         self.assertIn("Free lunch", result[0].page_content)
+        self.assertTrue(result[0].page_content.startswith("Job Title: Engineer\nCompany: ExampleCo"))
+
+    def test_record_stores_normalized_filter_fields(self):
+        from datetime import datetime, timezone
+        from backend.search.collection import vector_record
+
+        base = {
+            "title": "Senior Data Engineer",
+            "company": "ExampleCo",
+            "location": "Sydney NSW 2000",
+            "url": "https://example.test/job",
+            "source_platform": "seek",
+            "posted_at": "2026-11-20",
+            "description": "Fully remote role. 5+ years of experience with Python.",
+        }
+        _, meta = vector_record(base)
+        self.assertEqual(meta["seniority_level"], "senior")
+        self.assertEqual(meta["min_years_exp"], 5)
+        self.assertEqual((meta["city"], meta["country"]), ("sydney", "australia"))
+        self.assertEqual(meta["work_arrangement"], "remote")
+        self.assertEqual(
+            meta["posted_at_ts"], int(datetime(2026, 11, 20, tzinfo=timezone.utc).timestamp())
+        )
+        # Unstated values are marked unknown, never guessed; a mixed-level title is unknown.
+        _, unknown = vector_record(
+            dict(
+                base,
+                title="Junior to Mid Analyst",
+                location="Remote",
+                posted_at="",
+                description="Reporting work.",
+            )
+        )
+        self.assertEqual(
+            [unknown[key] for key in ("seniority_level", "min_years_exp", "city", "posted_at_ts")],
+            ["unknown", -1, "", -1],
+        )
+        self.assertEqual(unknown["country"], "")
+        # A named AU city wins over a suburb; the country is filled only when the label supports it.
+        places = {
+            "Sydney, NSW, Australia": ("sydney", "australia"),
+            "Osborne Park, Perth WA": ("perth", "australia"),
+            "Greater Sydney Area": ("sydney", "australia"),
+            "Osborne Park WA": ("osborne park", "australia"),
+            "London, United Kingdom": ("london", "united kingdom"),
+            "London": ("london", ""),
+            "Perth, Scotland": ("perth", ""),
+        }
+        for location, expected in places.items():
+            _, record = vector_record(dict(base, location=location))
+            self.assertEqual((record["city"], record["country"]), expected, location)
 
 
 if __name__ == "__main__":

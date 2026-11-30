@@ -15,7 +15,7 @@ from backend.search.collection import _job_key
 from backend.search.history import assessment_posting, unseen_postings
 from backend.schemas.contracts import FindMoreRequest, ProfileConfirmation, Preferences
 from backend.search.embedding_text import profile_embedding_text
-from backend.search.ranking import retrieval_queries, retrieval_query_weights
+from backend.search.ranking import retrieval_query_weights
 from backend.evaluation.orchestration import identity
 from backend.exports import export_jobs_excel
 from backend.cli import profile_to_context
@@ -31,6 +31,9 @@ import backend.search.retrieval as retrieval
 from backend.search import board_cooldown
 
 LOGGER = logging.getLogger(__name__)
+# Post-Retrieval sizes: the cross-encoder scores the top 150, and 50 go to evaluation.
+RERANK_POOL = 150
+SHORTLIST = 50
 
 
 
@@ -345,21 +348,47 @@ def execute_job_search(run_id, resume_path, options):
         runs.update_run(
             run_id, phase=3, phase_label="Matching experience, skills and interests"
         )
-        relevant_jobs = retry_external_call(
+        # Pre-Retrieval -> Retrieval -> Post-Retrieval, as the Playground runs them.
+        from backend.search import metadata_filter, post_retrieval, rerank
+
+        profile_text = profile_embedding_text(candidate_profile)
+        user = metadata_filter.user_metadata(
+            candidate_profile,
+            options["locations"],
+            work_type,
+            options["posted_days_old"],
+        )
+        weights = retrieval_query_weights(candidate_profile, options["queries"])
+        ranked = retry_external_call(
             lambda: retrieval.retrieve_relevant_jobs(
-                profile_embedding_text(candidate_profile),
+                profile_text,
                 persist_dir=str(db_dir),
-                top_k=options["top_k"],
-                candidate_profile=candidate_profile if seniority == "auto" else None,
-                queries=retrieval_queries(candidate_profile, options["queries"]),
-                dismissal_feedback=dismissal_feedback,
-                query_weights=retrieval_query_weights(
-                    candidate_profile, options["queries"]
-                ),
-                # This fresh store contains only jobs already filtered by the
-                # aggregator. Do not apply a different location rule here.
+                top_k=0,
+                queries=list(weights),
+                query_weights=weights,
+                use_rerank=False,
+                where=metadata_filter.where(metadata_filter.where_clauses(user)),
+                with_scores=True,
+                hydrate=False,
             )
         )
+        rows, _ = post_retrieval.funnel(
+            [
+                dict(doc=doc, retrieval_rank=rank, retrieval_score=doc.metadata.get("retrieval_score", 0.0))
+                for rank, doc in enumerate(ranked, 1)
+            ],
+            profile_text,
+            user["target_seniority"],
+            user["years_exp"],
+            use_rerank=rerank.enabled(),
+            pool_size=RERANK_POOL,
+            top_k=SHORTLIST,
+            # Automatic seniority penalizes over-senior postings; other choices keep relevance order.
+            seniority=seniority == "auto",
+            profile=candidate_profile,
+            dismissal_feedback=dismissal_feedback,
+        )
+        relevant_jobs = [row["doc"] for row in rows]
         if append:
             # Defend against old vector-store metadata and duplicate retrieval rows.
             relevant_postings = unseen_postings(

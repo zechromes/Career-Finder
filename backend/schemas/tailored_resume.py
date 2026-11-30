@@ -24,8 +24,8 @@ class TailoredResumeDraft(BaseModel):
     name: str = ""
     headline: str = ""
     contact: list[str] = Field(default_factory=list)
-    # Career profile: 3 to 5 tailored summary points.
-    profile_points: list[str] = Field(default_factory=list)
+    # Professional summary: one general paragraph that names no tools or technologies.
+    summary: str = ""
     skills: list[str] = Field(default_factory=list)
     sections: list[TailoredSection] = Field(default_factory=list)
     # Job requirements the resume shows no evidence for; never written into the resume.
@@ -33,8 +33,8 @@ class TailoredResumeDraft(BaseModel):
 
 
 class TailoredResume(TailoredResumeDraft):
-    # A paragraph summary from resumes generated before the career profile existed.
-    summary: str = ""
+    # Career profile bullet points from resumes generated before the summary paragraph.
+    profile_points: list[str] = Field(default_factory=list)
     # Lines naming a skill or figure the original resume does not contain; check before use.
     unverified: list[str] = Field(default_factory=list)
     model: str = ""

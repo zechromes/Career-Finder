@@ -128,11 +128,17 @@ def read_scope(persist_dir):
     return scope
 
 
-def corpus(store, scope=None):
-    """Return immutable cached documents/lexical statistics for this eligible scope."""
+def corpus(store, scope=None, where=None):
+    """Return immutable cached documents/lexical statistics for this eligible scope.
+
+    where narrows an unscoped store, so BM25 statistics cover only the jobs it keeps."""
     from langchain_core.documents import Document
 
-    key = (scope["index_dir"], tuple(scope["ids"])) if scope else None
+    key = (
+        (scope["index_dir"], tuple(scope["ids"]), json.dumps(where, sort_keys=True))
+        if scope
+        else None
+    )
     with _LOCK:
         if key is not None and key in _CORPORA:
             _CORPORA.move_to_end(key)
@@ -154,9 +160,14 @@ def corpus(store, scope=None):
                     "Some indexed postings have expired. Start a new search to refresh them."
                 )
             ids = scope["ids"]
+            if where:
+                kept = set()
+                for batch in _batches(ids):
+                    kept.update(store.get(ids=batch, where=where, include=[])["ids"])
+                ids = [key for key in ids if key in kept]
             rows = [records[key] for key in ids]
         else:
-            data = store.get(include=["documents", "metadatas"])
+            data = store.get(where=where, include=["documents", "metadatas"])
             ids = data["ids"]
             rows = list(zip(data["documents"], data["metadatas"]))
         docs = [

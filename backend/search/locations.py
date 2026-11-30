@@ -68,6 +68,36 @@ def normalize(value):
     return value
 
 
+COUNTRY_NAMES = {"au": "australia", "usa": "united states", "uk": "united kingdom", "nz": "new zealand"}
+NON_PLACES = {"remote", "worldwide", "anywhere", "unknown", "unknown location"}
+
+
+def place(location):
+    """Lowercase (city, country) for exact Chroma filters; "" where the label does not say.
+
+    A recognized AU city named anywhere wins ("Osborne Park, Perth WA" and "Greater Sydney
+    Area" give perth and sydney); otherwise the city is the first comma part without state,
+    country or postcode. The country is filled only when stated, or implied by an AU state
+    or city, never guessed.
+    """
+    parts = [normalize(part) for part in str(location or "").split(",") if part.strip()]
+    countries, _, metros = geography(" ".join(parts))
+    code = next(iter(countries)) if len(countries) == 1 else ""
+    country = COUNTRY_NAMES.get(code, code)
+    # An unrecognized last part ("Perth, Scotland") may be a country not listed here, so an
+    # AU city name alone must not decide the country.
+    if len(parts) > 1 and parts[-1] not in NON_PLACES and not any(geography(parts[-1])):
+        country = ""
+    if len(metros) == 1:
+        return next(iter(metros)), country
+    words = parts[0].split() if parts else []
+    # "Australia (Remote)" and "Darwin (Hybrid)" carry the arrangement, not a place.
+    while words and (words[-1] in STATES | COUNTRIES | {"remote", "hybrid"} or words[-1].isdigit()):
+        words.pop()
+    city = " ".join(words)
+    return ("" if city in NON_PLACES else city), country
+
+
 def geography(text):
     words = set(text.split())
     states = words & STATES

@@ -40,25 +40,26 @@ after changing them. Never commit `.env`.
 | `OPENAI_API_KEY` | — | Fallback only; set in **Settings** instead (see README). Upload, requirements, GPT, embeddings, HyDE |
 | `ANTHROPIC_API_KEY` | — | Fallback only; set in **Settings** instead. Claude evaluation, tailored resume |
 | `GOOGLE_API_KEY` / `GEMINI_API_KEY` | — | Fallback only; set in **Settings** instead. Gemini evaluation (or Vertex AI auth) |
-| `SERPAPI_API_KEY` | — | Google Jobs board |
-| `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | — | Adzuna board |
+| `SERPAPI_API_KEY` | — | Fallback only; set in **Settings** instead. Google Jobs board |
+| `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | — | Fallback only; set in **Settings** instead. Adzuna board |
 | `ADZUNA_MAX_REQUESTS` | 2 | Adzuna requests per search |
 | `OPENAI_PROFILE_MODEL` | `gpt-6.1-sol` | Profile extraction, HyDE ads |
-| `OPENAI_UPLOAD_MODEL` | profile model | Upload override |
+| `OPENAI_UPLOAD_MODEL` | `claude-haiku-5-5` | Upload extraction model (any claude-*, gemini-* or OpenAI ID) |
 | `OPENAI_RESUME_CHECK_MODEL` | — | Standalone compatibility validator |
 | `REQUIREMENT_EXTRACTION_MODEL` | `gpt-4o-mini` | Shared requirements |
 | `CLAUDE_EVALUATION_MODEL` | `claude-sonnet-5-5` | Claude evaluator and tailored resume |
 | `GPT_EVALUATION_MODEL` | `gpt-6.1-sol` | GPT evaluator |
-| `GEMINI_EVALUATION_MODEL` | `gemini-4-argon` | Gemini evaluator |
+| `GEMINI_EVALUATION_MODEL` | `gemini-4-hydrogen` | Gemini evaluator |
 | `{CLAUDE,GPT,GEMINI}_EVALUATION_WORKERS` | 4 / 4 / 2 | Concurrent jobs per provider (cap 8) |
 | `GPT_EVALUATION_TIMEOUT_SECONDS` | 180 | 30–600 |
 | `GEMINI_EVALUATION_RPM` | 0 | Proactive pacing; 0 = off |
 | `CAREER_EVALUATION_PREFLIGHT` | true | Model availability check |
 | `EVALUATION_PROVIDER` | `claude` | Legacy default reported by `/api/config`; web searches use every available model |
-| `QUERY_BUILDER` | `hyde` | `hyde`, `evidence`, `skills`, `legacy` |
+| `QUERY_BUILDER` | `architect` | `architect`, `hyde`, `evidence`, `skills`, `legacy` |
 | `RETRIEVAL_WEIGHTS` | — | JSON override of retrieval weights |
+| `RERANKER` | `on` | Local cross-encoder rerank of the top 200; `off` keeps the hybrid order (tests run with `off`) |
 | `JOB_SEARCH_PROVIDER` | `jobspy` | `adzuna` selects the legacy/CLI path |
-| `JOB_COLLECTION_MAX_BATCHES` / `_DETAILS` / `_CANDIDATES` / `_SECONDS` | 12 / 60 / 150 / 240 | Adaptive budgets |
+| `JOB_COLLECTION_MAX_BATCHES` / `_DETAILS` | 30 / 60 | Adaptive budgets (every batch runs; no time limit or cap on kept jobs) |
 | `JOB_COLLECTION_CACHE_TTL_SECONDS` | 900 | 0 disables the collection cache |
 | `JOB_COLLECTION_CACHE_MAX_ENTRIES` | 256 | Max 4,096 |
 | `JOBSPY_DESCRIPTION_CACHE_TTL_SECONDS` | 604800 | 0 disables description reuse |
@@ -148,6 +149,7 @@ Run from the project root.
 | --- | --- |
 | `python -m backend.cli --help` | Command-line pipeline (single evaluation provider) |
 | `python -m scripts.measure_matching labels.json` | Recall@K, strong-match precision and label coverage on human labels |
+| `python -m scripts.compare_reranker [dataset_id]` | Replay a labeled dataset's frozen ranking with and without the cross-encoder rerank; local model only, prints job titles |
 | `python -m scripts.compare_query_builders <run_id>` | Replay a saved run under all four query builders (live embeddings; prints private run data, keep it local) |
 | `python -m scripts.benchmark_retrieval --documents 5000 --dimensions 1536 --queries 30 --k 20 --seed 42 --ef-search 500 --output /tmp/out.json` | Synthetic index benchmark |
 | `python -m scripts.recover_excluded_jobs --help` | Recover excluded jobs |

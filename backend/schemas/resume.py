@@ -41,6 +41,10 @@ class EntryEvidence(BaseModel):
         default="other",
         description="What kind of experience the entry is. Paid employment is 'job'; personal, academic or employer-unspecified projects are 'project'.",
     )
+    start: str = Field(
+        default="",
+        description="When the entry started as YYYY-MM, or empty if the entry gives no start date.",
+    )
     end: str = Field(
         default="",
         description="When the entry ended as YYYY-MM, 'present' if ongoing, or empty if the entry gives no date.",
@@ -84,7 +88,17 @@ class ExtractedProfile(BaseModel):
     )
     keyword_queries: list[str] = Field(
         default_factory=list,
-        description="One or two lines of 6-12 space-separated terms from tech_skills for exact matching against job ads, most important first, for example 'Python FastAPI React PostgreSQL Docker'. Use names employers list; no soft skills, no terms the resume does not support.",
+        description=(
+            "Two or three lines for exact matching against job ads, each for ONE distinct target "
+            "role track from preferred_domains (for example AI/LLM engineering, full-stack "
+            "development, or ML/computer vision). Each line is 5 or 6 space-separated, "
+            "high-signal technical terms that realistically appear together in a single job "
+            "posting, most important first, for example 'Python FastAPI PostgreSQL Docker AWS'. "
+            "Never mix unrelated stacks in one line (no frontend frameworks such as Vue or "
+            "ReactJS with deep learning or computer vision libraries such as PyTorch or OpenCV). "
+            "Use only skills entry_evidence shows were used; leave out skills listed only once "
+            "in a skills section. Use names employers list; no soft skills."
+        ),
     )
     soft_skills: List[str] = Field(
         default_factory=list,
@@ -94,10 +108,29 @@ class ExtractedProfile(BaseModel):
         default_factory=list,
         description="One item per work_history, sections and education entry: what was done there and the hard and soft skills it demonstrates.",
     )
+    # A whole number for new extractions; float so saved profiles with fractional years
+    # still load unchanged (flooring them would move some into the early-career rule).
     years_of_experience: float | None = Field(
         default=None,
         ge=0,
-        description="Completed years of paid professional employment, excluding degree duration, coursework and personal/academic projects. Avoid double-counting overlapping dates. Do not round internships up to full years.",
+        description=(
+            "Whole years, rounded down, of full-time, paid commercial work directly relevant to "
+            "the candidate's preferred_domains (target technical roles). Exclude university "
+            "coursework, academic theses, personal projects, hackathons, unpaid internships and "
+            "internships shorter than 6 months. Exclude non-technical roles (for example HR, "
+            "retail or general admin) even if they included minor or occasional coding. Count "
+            "overlapping dates once. Return 0 or 1 for recent graduates and entry-level "
+            "candidates whose technical experience comes mainly from internships, projects or "
+            "education."
+        ),
+    )
+    total_years_experience: int | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "Whole years, rounded to the nearest year, of all paid work across every field, "
+            "including non-technical roles and internships. Count overlapping dates once."
+        ),
     )
     career_level: Literal["graduate", "entry", "junior", "mid", "senior", "unknown"] = (
         Field(
@@ -151,3 +184,131 @@ class ResumeProfile(ExtractedProfile):
 class ResumeIntake(BaseModel):
     document_type: Literal["resume", "not_resume", "uncertain"]
     profile: ExtractedProfile | None
+
+
+# Fast upload pipeline (playground): one call per section, then one judgment call.
+_DESCRIBE = lambda field: ExtractedProfile.model_fields[field].description
+
+
+class SectionEntry(EntryEvidence):
+    entry: str = Field(
+        description=(
+            "The entry as one string. Work: 'Role | Company | Month Year – Month Year | "
+            "Responsibilities'. Education: 'Qualification | Institution | Month Year – Month Year | "
+            "Details'. Other sections: 'Title | Context | Month Year – Month Year | Details', where "
+            "Context says whether a project was personal, academic or for an employer. Keep only "
+            "the parts the resume gives, with its tools, scope and documented outcomes; keep "
+            "responsibilities as newline-separated sentences; spell out month names; use Present "
+            "for ongoing entries."
+        )
+    )
+
+
+class SectionExtraction(BaseModel):
+    entries: list[SectionEntry] = Field(
+        default_factory=list, description="Every entry in the section, in resume order."
+    )
+
+
+class SkillsExtraction(BaseModel):
+    tech_skills: list[str] = Field(default_factory=list, description=_DESCRIBE("tech_skills"))
+    soft_skills: list[str] = Field(default_factory=list, description=_DESCRIBE("soft_skills"))
+
+
+class ProfileJudgment(BaseModel):
+    """The fields that need judgment over the whole resume; short output."""
+
+    name: str = ""
+    headline: str = ""
+    profile: str = Field(default="", description=_DESCRIBE("profile"))
+    career_level: Literal["graduate", "entry", "junior", "mid", "senior", "unknown"] = Field(
+        default="unknown", description=_DESCRIBE("career_level")
+    )
+    experience_evidence: list[str] = Field(
+        default_factory=list, description=_DESCRIBE("experience_evidence")
+    )
+    preferred_domains: list[str] = Field(
+        default_factory=list, description=_DESCRIBE("preferred_domains")
+    )
+    target_roles_reason: str = Field(default="", description=_DESCRIBE("target_roles_reason"))
+    skill_groups: list[SkillGroup] = Field(
+        default_factory=list, description=_DESCRIBE("skill_groups")
+    )
+    keyword_queries: list[str] = Field(
+        default_factory=list, description=_DESCRIBE("keyword_queries")
+    )
+    # Needs judgment (domain relevance, role type); the all-work total stays computed by code.
+    years_of_experience: float | None = Field(
+        default=None, ge=0, description=_DESCRIBE("years_of_experience")
+    )
+
+
+# Structured pipeline (playground): the schema in docs/Resume_extraction_structure.md.
+Month = str | None  # "YYYY-MM", "present" (end only) or null; the prompt sets the format.
+
+
+class StructuredFilters(BaseModel):
+    career_level: Literal["entry", "graduate", "junior", "mid", "senior", "executive"]
+    relevant_domain_years: float = Field(ge=0)
+    internship_or_placement_months: int = Field(ge=0)
+    total_work_years: float = Field(ge=0)
+    highest_education: Literal["high_school", "diploma", "bachelors", "masters", "doctorate"] | None
+    industries: list[str]
+    locations: list[str]
+    work_authorization: str | None
+
+
+class StructuredRetrieval(BaseModel):
+    # No search queries: the query architect writes them from this profile.
+    target_titles: list[str]
+    primary_hard_skills: list[str]
+    secondary_hard_skills: list[str]
+    soft_skills: list[str]
+
+
+class StructuredEvidence(BaseModel):
+    title: str
+    organization: str | None
+    type: Literal["job", "internship", "project", "volunteer", "freelance", "competition", "other"]
+    start: Month
+    end: Month
+    is_paid_relevant: bool
+    hard_skills: list[str]
+    soft_skills: list[str]
+    highlights: list[str]
+
+
+class StructuredEducation(BaseModel):
+    degree: str
+    field_of_study: str | None
+    institution: str
+    start: Month
+    end: Month
+
+
+class StructuredCertification(BaseModel):
+    name: str
+    issuer: str | None
+    year: str | None
+
+
+class StructuredLanguage(BaseModel):
+    language: str
+    proficiency: Literal["basic", "intermediate", "fluent", "native"] | None
+
+
+class StructuredContext(BaseModel):
+    profile_summary: str
+    experience_caveats: list[str]
+    evidence: list[StructuredEvidence]
+    education: list[StructuredEducation]
+    certifications: list[StructuredCertification]
+    languages: list[StructuredLanguage]
+
+
+class StructuredResume(BaseModel):
+    candidate_id: str | None
+    name: str | None
+    filters: StructuredFilters
+    retrieval: StructuredRetrieval
+    evaluation_context: StructuredContext

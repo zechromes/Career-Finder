@@ -1,4 +1,4 @@
-<!-- Resume sheet in the UNSW Employability guide's layout, kept ATS-friendly: one column in
+<!-- Resume sheet in a professional resume guide's layout, kept ATS-friendly: one column in
 reading order, bold capital headings, Arial, no tables, icons or graphics. Used for the preview
 and for printing. -->
 <script setup lang="ts">
@@ -44,7 +44,7 @@ const contactItems = computed(() =>
       >
     </p>
     <template v-if="resume.profile_points?.length || resume.summary">
-      <h4 :class="sectionHeading">Career Profile</h4>
+      <h4 :class="sectionHeading">Professional Summary</h4>
       <ul
         v-if="resume.profile_points?.length"
         class="mt-1.5 list-[square] space-y-0.5 pl-5 text-sm leading-6"

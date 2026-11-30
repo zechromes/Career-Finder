@@ -4,6 +4,7 @@ from backend.search.embedding_cache import CachedJobEmbeddings
 from backend.search.collection_cache import CollectionCache
 from backend.search import board_cooldown, ingestion_log
 from backend.paths import JOB_EMBEDDING_CACHE_DIR
+from collections import defaultdict
 from difflib import SequenceMatcher
 from backend.search.embedding_text import job_embedding_text
 import os
@@ -224,6 +225,50 @@ def _job_key(job: dict) -> str:
     )
 
 
+_COMPANY_SUFFIX = re.compile(
+    r"\b(pty|ltd|limited|inc|incorporated|llc|plc|corp|corporation|co|group)\b"
+)
+
+
+def _board_identity(row: dict) -> tuple[str, str, str]:
+    normalize = lambda value: " ".join(re.sub(r"[^\w]+", " ", str(value).casefold()).split())
+    company = " ".join(_COMPANY_SUFFIX.sub(" ", normalize(row.get("company", ""))).split())
+    city = normalize(str(row.get("location", "")).split(",")[0])
+    return company, normalize(row.get("title", "")), city
+
+
+def same_job_on_two_boards(a: dict, b: dict) -> bool:
+    """Same company (legal suffix ignored), title and city on two different boards.
+
+    Boards format one posting differently, so descriptions rarely match. Two identical
+    openings at one employer and city would merge, but only when one comes from each
+    board; within a board, distinct links always stay separate."""
+    boards = a.get("source_platform"), b.get("source_platform")
+    if not all(boards) or boards[0] == boards[1]:
+        return False
+    (company, title, city), (other_company, other_title, other_city) = (
+        _board_identity(a),
+        _board_identity(b),
+    )
+    # "Sydney" matches "Sydney NSW".
+    return bool(
+        company
+        and title
+        and city
+        and other_city
+        and (company, title) == (other_company, other_title)
+        and (city.startswith(other_city) or other_city.startswith(city))
+    )
+
+
+def card_duplicate(job: dict, others: list[dict]) -> dict | None:
+    """Before a description is fetched: a kept posting from another board for the same job."""
+    return next(
+        (other for other in others if other.get("description") and same_job_on_two_boards(job, other)),
+        None,
+    )
+
+
 def deduplicate_jobs(jobs: list[dict]) -> list[dict]:
     """Keep one copy of each posting returned by overlapping searches."""
     unique = {}
@@ -266,7 +311,19 @@ def deduplicate_jobs(jobs: list[dict]) -> list[dict]:
             group.append(job)
         elif len(job.get("description", "")) > len(duplicate.get("description", "")):
             group[group.index(duplicate)] = job
-    result = [job for group in grouped.values() for job in group]
+    result = []
+    # Only postings with the same company and title can be one job on two boards.
+    candidates = defaultdict(list)
+    for job in (job for group in grouped.values() for job in group):
+        key = _board_identity(job)[:2]
+        position = next(
+            (i for i in candidates[key] if same_job_on_two_boards(job, result[i])), None
+        )
+        if position is None:
+            candidates[key].append(len(result))
+            result.append(job)
+        elif len(job.get("description", "")) > len(result[position].get("description", "")):
+            result[position] = job
     removed = len(jobs) - len(result)
     if removed:
         print(f"Removed {removed} duplicate job postings before matching.")
@@ -893,6 +950,7 @@ def _fetch_job_vacancies_uncached(
                         streams.append(rounds.Stream(board, query, location, country))
 
         blocked_boards = set()
+        reported_details = set()
         retried_boards = set()
         # Google Jobs pages by token, not offset: (query, location) -> next page token.
         google_tokens = {}
@@ -980,7 +1038,7 @@ def _fetch_job_vacancies_uncached(
 
                 if missing:
                     return stop(
-                        "Adzuna needs ADZUNA_APP_ID and ADZUNA_APP_KEY in .env; other sources can continue."
+                        "Adzuna needs an app ID and key in Settings (or ADZUNA_APP_ID and ADZUNA_APP_KEY in .env); other sources can continue."
                     )
                 if not adzuna_left[0]:
                     for item in streams:
@@ -1163,14 +1221,17 @@ def _fetch_job_vacancies_uncached(
                 def detail_error(message):
                     if board_cooldown.is_rate_limit(message):
                         blocked_boards.add(board)
-                    if on_error:
+                    # The end-of-search retry would otherwise repeat the same notice.
+                    if on_error and message not in reported_details:
+                        reported_details.add(message)
                         on_error(message)
 
                 jobspy_details.hydrate(
                     board,
                     selected,
                     budget.stopped,
-                    allow_network=board not in blocked_boards,
+                    # The end-of-search retry asks a rate-limited board once more.
+                    allow_network=board not in blocked_boards or budget.retrying,
                     fetch=wrapped,
                     on_error=detail_error,
                     on_status=on_status,
@@ -1190,6 +1251,9 @@ def _fetch_job_vacancies_uncached(
             on_progress=on_progress,
             on_error=on_error,
             cancelled=should_cancel,
+            # LinkedIn's paced page reads (one per 2 s) no longer hold up the rounds.
+            background=("linkedin",),
+            duplicate=card_duplicate,
         )
 
     def fetch_limited_board(searches: list[tuple]) -> list[dict]:
@@ -1330,6 +1394,69 @@ def _fetch_job_vacancies_uncached(
     return fetched_jobs
 
 
+def posting_text(metadata):
+    """The unabridged posting evaluation receives, rebuilt from a stored record's fields.
+
+    None when the record holds no full text. Records indexed before original_content was
+    dropped from metadata still carry it, and it is used as stored.
+    """
+    if metadata.get("original_content"):
+        return metadata["original_content"]
+    if not metadata.get("job_description"):
+        return None
+    return (
+        f"Job Title: {metadata.get('title', '')}\n"
+        f"Company: {metadata.get('company', '')}\n"
+        f"Location: {metadata.get('location', '')}\n"
+        f"Description: {metadata['job_description']}"
+    )
+
+
+def vector_record(job):
+    """The text and metadata one job is embedded and stored under in ChromaDB."""
+    from backend.evaluation.candidate_fit import stated_experience_years
+    from backend.search.filters import work_arrangement
+    from backend.search.locations import place
+    from backend.search.preferences import indexed_level
+    from backend.search.skill_years import posting_skill_years
+
+    posted = _parse_posted_at(str(job.get("posted_at") or ""))
+    years = stated_experience_years(job.get("description") or "")
+    city, country = place(job["location"])
+    # Keep identifying metadata so matching results can be traced back to the original
+    # job posting. The full text is stored once, as job_description; posting_text rebuilds
+    # the evaluation text from it.
+    metadata = {
+        "company_logo": job.get("company_logo") or "",
+        "job_description": job.get("description") or "",
+        "embedding_text_version": "focused-v1",
+        "title": job["title"] or "Unknown Title",
+        "company": job["company"] or "Unknown Company",
+        "location": job["location"] or "Unknown Location",
+        "url": job["url"] or "No URL provided",
+        "source": job["source_platform"],
+        "requested_location": job.get("requested_location", job["location"]),
+        "posted_at": job.get("posted_at", ""),
+        # A career-pivot note is informational only; it helps Claude
+        # distinguish a review candidate from an automatic exclusion.
+        "pre_screen_note": job.get("pre_screen_note", ""),
+        # Normalized fields for Chroma `where` filters and later ranking rules. -1 and
+        # "unknown" mean not stated, never a mismatch. Rules only, no model call.
+        # The search's Seniority-filter words, with senior split into lead/staff/principal;
+        # a mixed-level title ("Junior to Mid") is unknown.
+        "seniority_level": indexed_level(job["title"]),
+        "min_years_exp": -1 if years is None else years,
+        # {skill phrase: years}; a JSON string because Chroma metadata must be scalar.
+        "skill_years": json.dumps(posting_skill_years(job.get("description") or "")),
+        "city": city,
+        "country": country,
+        "work_arrangement": work_arrangement(job),
+        "posted_at_ts": int(posted.timestamp()) if posted else -1,
+    }
+
+    return job_embedding_text(job), metadata
+
+
 @stage("jobs.embed_index")
 def vectorize_jobs_to_db(
     jobs: list,
@@ -1342,38 +1469,10 @@ def vectorize_jobs_to_db(
     from langchain_core.documents import Document
     from langchain_openai import OpenAIEmbeddings
 
-    documents = []
-
-    for job in jobs:
-        # Keep full evidence in metadata, outside the embedded document text.
-        original_content = (
-            f"Job Title: {job['title']}\n"
-            f"Company: {job['company']}\n"
-            f"Location: {job['location']}\n"
-            f"Description: {job['description']}"
-        )
-
-        # Keep identifying metadata so matching results can be traced back to
-        # the original job posting.
-        metadata = {
-            "original_content": original_content,
-            "company_logo": job.get("company_logo") or "",
-            "job_description": job.get("description") or "",
-            "embedding_text_version": "focused-v1",
-            "title": job["title"] or "Unknown Title",
-            "company": job["company"] or "Unknown Company",
-            "location": job["location"] or "Unknown Location",
-            "url": job["url"] or "No URL provided",
-            "source": job["source_platform"],
-            "requested_location": job.get("requested_location", job["location"]),
-            "posted_at": job.get("posted_at", ""),
-            # A career-pivot note is informational only; it helps Claude
-            # distinguish a review candidate from an automatic exclusion.
-            "pre_screen_note": job.get("pre_screen_note", ""),
-        }
-
-        doc = Document(page_content=job_embedding_text(job), metadata=metadata)
-        documents.append(doc)
+    documents = [
+        Document(page_content=text, metadata=metadata)
+        for text, metadata in map(vector_record, jobs)
+    ]
 
     # Convert all job documents into vectors and persist them for Phase 3.
     embeddings = CachedJobEmbeddings(

@@ -499,7 +499,7 @@ function clear() {
                   >{{ fitLabel(job.fit_category) }}</span
                 >
                 <p v-if="job.score != null" class="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
-                  {{ job.score }}/100
+                  {{ job.score }}/10
                 </p>
               </td>
               <td class="p-4">

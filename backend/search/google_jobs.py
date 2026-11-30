@@ -64,7 +64,7 @@ def search_page(query, location="", token="", country="", timeout=30):
     key = os.getenv("SERPAPI_API_KEY")
     if not key:
         raise GoogleJobsError(
-            "Google Jobs needs SERPAPI_API_KEY in .env; other sources can continue."
+            "Google Jobs needs a SerpApi key in Settings (or SERPAPI_API_KEY in .env); other sources can continue."
         )
     canonical = resolve_location(location, country) if location else None
     params = {"engine": "google_jobs", "q": query, "hl": "en", "api_key": key}

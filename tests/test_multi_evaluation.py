@@ -23,7 +23,7 @@ class MultiEvaluationTests(unittest.TestCase):
             },
         )
 
-    def assessment(self, provider, score=85, category="strong_match"):
+    def assessment(self, provider, score=9, category="strong_match"):
         return {
             "apply_url": self.doc.metadata["url"],
             "title": "Developer",
@@ -43,7 +43,7 @@ class MultiEvaluationTests(unittest.TestCase):
             kwargs["on_result"](
                 self.assessment(
                     kwargs["provider"],
-                    {"claude": 80, "gpt": 90, "gemini": 85}[kwargs["provider"]],
+                    {"claude": 8, "gpt": 10, "gemini": 9}[kwargs["provider"]],
                 )
             )
 
@@ -56,7 +56,7 @@ class MultiEvaluationTests(unittest.TestCase):
             {call.kwargs["provider"] for call in mock.call_args_list},
             {"claude", "gpt", "gemini"},
         )
-        self.assertEqual(results[0]["score"], 85)
+        self.assertEqual(results[0]["score"], 9)
         self.assertEqual(results[0]["fit_category"], "strong_match")
         self.assertEqual(len(snapshots), 4)
         self.assertTrue(
@@ -96,7 +96,7 @@ class MultiEvaluationTests(unittest.TestCase):
             multi,
             "evaluate_provider",
             side_effect=lambda context, jobs, **kw: kw["on_result"](
-                self.assessment("gpt", 20, "not_suitable")
+                self.assessment("gpt", 2, "not_suitable")
             ),
         ) as mock:
             incoming = multi.evaluate_jobs("resume", [retry], include_all=True)[0]
@@ -105,7 +105,8 @@ class MultiEvaluationTests(unittest.TestCase):
         merged = multi.merge_result(result, incoming)
         self.assertEqual(merged["fit_category"], "review")
         self.assertEqual(merged["model_evaluations"]["claude"]["status"], "complete")
-        self.assertEqual(merged["score"], 63)
+        # (9 + 9 + 2) / 3 = 6.7 falls in the review band.
+        self.assertEqual(merged["score"], 6.7)
 
     def test_provider_setup_failure_does_not_stop_other_models(self):
         def evaluate(context, jobs, **kwargs):
@@ -147,7 +148,7 @@ class MultiEvaluationTests(unittest.TestCase):
                 "resume", [self.doc], include_all=True, on_result=save
             )[0]
         # Check the expected behavior: provider batches overlap and callbacks are serialized.
-        self.assertEqual(result["score"], 85)
+        self.assertEqual(result["score"], 9)
         self.assertEqual(len(snapshots), 4)
 
     def test_metadata_preference_is_stable_when_claude_finishes_last(self):
@@ -275,12 +276,12 @@ class MultiEvaluationTests(unittest.TestCase):
         # The skipped row is kept so a retry can fill it, but it is not required.
         self.assertEqual(results[0]["model_evaluations"]["gemini"]["status"], "skipped")
         self.assertEqual(results[0]["fit_category"], "strong_match")
-        self.assertEqual(results[0]["score"], 85)
+        self.assertEqual(results[0]["score"], 9)
         self.assertEqual(results[0]["evaluation_model_id"], "Claude + GPT")
         self.assertIn("2/2 models complete", results[0]["assessment_summary"])
 
     def test_retried_skipped_model_joins_the_verdict(self):
-        complete = {"status": "complete", "fit_category": "strong_match", "score": 90}
+        complete = {"status": "complete", "fit_category": "strong_match", "score": 9}
         existing = multi.summarize(
             {
                 "model_evaluations": {
@@ -293,10 +294,11 @@ class MultiEvaluationTests(unittest.TestCase):
         self.assertEqual(existing["fit_category"], "strong_match")
         incoming = {
             "model_evaluations": {
-                "gemini": {"status": "complete", "fit_category": "review", "score": 60}
+                "gemini": {"status": "complete", "fit_category": "not_suitable", "score": 3}
             }
         }
         merged = multi.merge_result(existing, incoming)
+        # (9 + 9 + 3) / 3 = 7.0 falls in the review band.
         self.assertEqual(merged["fit_category"], "review")
         self.assertIn("3/3 models complete", merged["assessment_summary"])
         # A later skip never replaces a completed assessment.
@@ -305,11 +307,34 @@ class MultiEvaluationTests(unittest.TestCase):
         )
         self.assertEqual(again["model_evaluations"]["gemini"]["status"], "complete")
 
+    def test_average_score_band_decides_the_verdict(self):
+        def job(*scores, categories=("strong_match", "review", "strong_match")):
+            return multi.summarize(
+                {
+                    "model_evaluations": {
+                        key: {"status": "complete", "fit_category": category, "score": score}
+                        for key, score, category in zip(("claude", "gpt", "gemini"), scores, categories)
+                    }
+                }
+            )
+
+        # Different verdicts with a high average: the average's band wins.
+        self.assertEqual((job(9, 7, 8)["score"], job(9, 7, 8)["fit_category"]), (8.0, "strong_match"))
+        self.assertEqual(job(6, 5, 4)["fit_category"], "review")
+        self.assertEqual(job(5, 5, 4)["fit_category"], "not_suitable")  # 4.7
+        self.assertEqual(job(4, 4, 4)["fit_category"], "not_suitable")
+        self.assertIn("4.0/10", job(4, 4, 4)["mismatch_reason"])
+        # Saved runs with no scores keep the old rule: any disagreement stays review.
+        self.assertEqual(job(None, None, None)["fit_category"], "review")
+        self.assertEqual(
+            job(None, None, None, categories=("not_suitable",) * 3)["fit_category"], "not_suitable"
+        )
+
     def test_saved_three_model_job_still_needs_all_three(self):
         job = {
             "model_evaluations": {
-                "claude": {"status": "complete", "fit_category": "strong_match", "score": 90},
-                "gpt": {"status": "complete", "fit_category": "strong_match", "score": 90},
+                "claude": {"status": "complete", "fit_category": "strong_match", "score": 9},
+                "gpt": {"status": "complete", "fit_category": "strong_match", "score": 9},
                 "gemini": {"status": "failed"},
             }
         }

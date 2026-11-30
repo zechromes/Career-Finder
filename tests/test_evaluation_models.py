@@ -46,7 +46,7 @@ class EvaluationModelTests(unittest.TestCase):
                 options,
                 {
                     "gpt": "gpt-6.1-sol",
-                    "gemini": "gemini-4-argon",
+                    "gemini": "gemini-4-hydrogen",
                     "claude": "claude-sonnet-5-5",
                 },
             )
@@ -77,7 +77,7 @@ class EvaluationModelTests(unittest.TestCase):
             )
             self.assertEqual(gpt._default_params["reasoning_effort"], "low")
             gemini = ChatGoogleGenerativeAI(
-                model="gemini-4-argon",
+                model="gemini-4-hydrogen",
                 api_key="synthetic-test-key",
                 vertexai=False,
                 **evaluation_reasoning_options("gemini"),
@@ -95,6 +95,7 @@ class EvaluationModelTests(unittest.TestCase):
             {
                 "GPT_EVALUATION_MODEL": "gpt-4o-mini",
                 "GEMINI_EVALUATION_MODEL": "gemini-2.0-flash",
+                "CLAUDE_EVALUATION_MODEL": "claude-sonnet-4-6",
             },
         ):
             for provider in ("gpt", "gemini", "claude"):
@@ -112,6 +113,8 @@ class EvaluationModelTests(unittest.TestCase):
             self.assertEqual(claude.call_args.kwargs["max_retries"], 1)
             self.assertEqual(claude.call_args.kwargs["max_tokens"], 16000)
             self.assertNotIn("temperature", claude.call_args.kwargs)
+            # Sonnet 5.5 otherwise thinks at high effort; evaluation runs it at low.
+            self.assertEqual(claude.call_args.kwargs["reasoning_effort"], "low")
 
     def test_gpt_client_and_configured_model_options(self):
         with patch.dict("os.environ", {"GPT_EVALUATION_MODEL": "gpt-custom"}):
@@ -163,7 +166,7 @@ class EvaluationModelTests(unittest.TestCase):
 
     def test_both_providers_return_same_fields_and_preserve_exclusion(self):
         evaluation = JobEvaluation(
-            fit_category="not_suitable",
+            fit_score=2,
             is_strong_fit=True,
             mismatch_reason="Experience gap",
             match_rationale="Requires more experience.",
@@ -187,7 +190,16 @@ class EvaluationModelTests(unittest.TestCase):
         client = SimpleNamespace(
             model="test-model",
             with_structured_output=MagicMock(
-                return_value=RunnableLambda(lambda prompt: evaluation.model_dump())
+                # A model returns only id, verdict and quotes per requirement.
+                return_value=RunnableLambda(
+                    lambda prompt: dict(
+                        evaluation.model_dump(),
+                        requirement_verdicts=[
+                            dict(requirement_id="req_001", verdict="not_met",
+                                 resume_quotes=["2 years experience"])
+                        ],
+                    )
+                )
             ),
         )
         document = Document(
@@ -267,7 +279,7 @@ class EvaluationModelTests(unittest.TestCase):
                 self.assertEqual(saved, results)
         # The model's decision is used even when the code rubric would reject the job,
         # and its stated reason for setting a rule aside is kept.
-        evaluation.fit_category = "strong_match"
+        evaluation.fit_score = 9
         evaluation.rule_exception = "Posting says: 'graduates welcome'."
         with patch(
             "backend.evaluation.providers.create_evaluation_llm", return_value=client
@@ -279,7 +291,7 @@ class EvaluationModelTests(unittest.TestCase):
                 provider="claude",
                 requirement_loader=loader,
             )[0]
-        self.assertEqual((result["fit_category"], result["score"]), ("strong_match", None))
+        self.assertEqual((result["fit_category"], result["score"]), ("strong_match", 9))
         self.assertEqual(result["rule_exception"], "Posting says: 'graduates welcome'.")
         self.assertEqual(result["mismatch_reason"], "")
         self.assertEqual(result["rubric_category"], "not_suitable")

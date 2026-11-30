@@ -6,6 +6,7 @@ import logging
 
 from backend.paths import JOB_DESCRIPTION_CACHE_DIR
 from backend.search import linkedin_details, board_cooldown
+from backend.search.adaptive import RETRY_FLAG
 
 screen_by_title = linkedin_details.screen_by_title
 
@@ -118,10 +119,13 @@ def hydrate(
             if board_cooldown.remaining(board):
                 limited = True
                 report(board_cooldown.message(board))
+        # Not empty, just unread: skipped after a 429 or the request failed.
+        unread = not details and bool(fetch and identifier) and limited
         if not details and not limited and fetch and identifier:
             try:
                 details = fetch(job)
             except linkedin_details.RateLimited:
+                unread = True
                 limited = True
                 board_cooldown.mark_limited(board)
                 report(
@@ -130,6 +134,7 @@ def hydrate(
                     )
                 )
             except Exception:
+                unread = True
                 report(
                     f"{label} description request failed. Partial results are retained; collection may be incomplete."
                 )
@@ -151,6 +156,8 @@ def hydrate(
             report(
                 f"{label} descriptions are unavailable for some selected jobs. Partial results are retained; collection may be incomplete."
             )
+        if unread and not job.get("description"):
+            job[RETRY_FLAG] = True
         checked += 1
         if checked % 5 == 0:
             progress()

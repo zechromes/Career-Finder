@@ -38,6 +38,7 @@ def validate_assessment_response(response, model):
             "list_type": "expected list",
             "literal_error": "value outside allowed choices",
             "greater_than_equal": "value below allowed minimum",
+            "less_than_equal": "value above allowed maximum",
             "extra_forbidden": "unexpected field",
         }
         for error in exc.errors(include_input=False, include_context=False)[:8]:

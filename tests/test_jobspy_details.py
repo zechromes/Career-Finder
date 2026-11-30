@@ -361,6 +361,7 @@ class JobSpyDetailsTests(unittest.TestCase):
         scrape.assert_called_once()
         self.assertEqual(first, second)
 
+    @patch("backend.search.adaptive.RETRY_WAITS", (0, 0, 0))
     def test_adaptive_linkedin_rate_limit_reports_one_cause_across_batches(self):
         errors = []
         frame = pd.DataFrame(
@@ -392,7 +393,10 @@ class JobSpyDetailsTests(unittest.TestCase):
                 on_error=errors.append,
             )
         self.assertEqual(rows, [])
-        self.assertEqual(scrape.call_count, 1)
-        self.assertEqual(fetch.call_count, 1)
+        # Descriptions are read in the background, so card pages may continue until the
+        # 429 blocks the board (2 roles x 2 pages here); the identical page then stops each.
+        self.assertLessEqual(scrape.call_count, 4)
+        # One request, then one per end-of-search retry; the notice is reported once.
+        self.assertEqual(fetch.call_count, 4)
         self.assertEqual(len(errors), 1)
         self.assertIn("429", errors[0])

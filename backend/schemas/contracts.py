@@ -11,6 +11,7 @@ from pydantic import (
 )
 from backend.schemas.resume import ResumeProfile
 from backend.schemas.evaluation import RequirementVerdict
+from backend.schemas.cover_letter import CoverLetter
 from backend.schemas.tailored_resume import TailoredResume
 
 
@@ -96,10 +97,12 @@ class JobResult(BaseModel):
     model_config = ConfigDict(extra="allow")
     # Present once a tailored resume was generated for this job.
     tailored_resume: TailoredResume | None = None
+    # Present once a cover letter was generated for this job.
+    cover_letter: CoverLetter | None = None
     completed_models: int = 0
     agreement_count: int = 0
     shortlist_rank: int | None = None
-    provisional_score: int | None = None
+    provisional_score: float | None = None
     assessment_summary: str = ""
     model_evaluations: dict[str, ModelEvaluation] = Field(default_factory=dict)
     jobId: str = ""
@@ -111,7 +114,8 @@ class JobResult(BaseModel):
     added_at: str | None = None
     posted_at: str = ""
     apply_url: str = ""
-    score: int | None = Field(default=None, ge=0, le=100)
+    # Average of the models' 1-10 fit scores; older saved runs may hold a 0-100 score.
+    score: float | None = Field(default=None, ge=0, le=100)
     score_method: str = ""
     requirement_set_id: str = ""
     requirement_extraction_model: str = ""
@@ -232,13 +236,23 @@ class ModelOption(BaseModel):
 class ApiKeyInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     api_key: str = Field(max_length=500)
+    # Adzuna only: the app ID that goes with the key.
+    app_id: str = Field(default="", max_length=500)
 
 
 class ApiKeyStatus(BaseModel):
     provider: str
     label: str
     source: Literal["settings", "env"] | None
+    needs_app_id: bool
     hint: str
+
+
+class CacheStatus(BaseModel):
+    name: str
+    label: str
+    files: int
+    bytes: int
 
 
 class DismissalInput(BaseModel):

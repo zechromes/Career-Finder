@@ -118,7 +118,7 @@ def record_duplicates(jobs, kept, known=(), workspace=()):
     log = _current.get()
     if log is None:
         return
-    from backend.search.collection import _job_key, deduplicate_jobs
+    from backend.search.collection import _job_key, deduplicate_jobs, same_job_on_two_boards
 
     kept_ids = {id(job) for job in kept}
     workspace_ids = {id(job) for job in workspace}
@@ -138,7 +138,10 @@ def record_duplicates(jobs, kept, known=(), workspace=()):
             if _job_key(other) == key:
                 match, method = other, "same link"
                 break
-            # Cross-board merges require the same employer, title and location.
+            if same_job_on_two_boards(job, other):
+                match, method = other, "same company, title and city on another board"
+                break
+            # Other merges require the same employer, title and location.
             if (
                 normalize(other) == identity
                 and len(deduplicate_jobs([other, job])) == 1
@@ -148,23 +151,19 @@ def record_duplicates(jobs, kept, known=(), workspace=()):
         if match is not None and id(match) in workspace_ids:
             log.drop(job, "deduplicate", "already in this workspace")
             continue
-        log.drop(
-            job,
-            "deduplicate",
-            "duplicate posting",
-            duplicate_of=(
-                dict(
-                    title=str(match.get("title", "")),
-                    company=str(match.get("company", "")),
-                    url=str(match.get("url", "")),
-                    board=match.get("source_platform") or "unknown",
-                    description=str(match.get("description", ""))[:DESCRIPTION_LIMIT],
-                    method=method,
-                )
-                if match is not None
-                else None
-            ),
-        )
+        log.drop(job, "deduplicate", "duplicate posting", duplicate_of=match and matched(match, method))
+
+
+def matched(match, method):
+    """Describe the kept posting a removed duplicate matched."""
+    return dict(
+        title=str(match.get("title", "")),
+        company=str(match.get("company", "")),
+        url=str(match.get("url", "")),
+        board=match.get("source_platform") or "unknown",
+        description=str(match.get("description", ""))[:DESCRIPTION_LIMIT],
+        method=method,
+    )
 
 
 def save(run_dir, log, kept, search):

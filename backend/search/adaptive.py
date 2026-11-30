@@ -2,10 +2,18 @@
 
 from backend.observability import stage, collection_batch, collection_step, mark
 from backend.search import ingestion_log
+from contextvars import copy_context
 from dataclasses import dataclass
 import math
 import os
+import queue
+import threading
 import time
+
+# Set by a hydrate step on a card whose description fetch was rate-limited or failed.
+RETRY_FLAG = "description_retry"
+# Seconds to wait before each end-of-search retry of those descriptions.
+RETRY_WAITS = (30, 60, 120)
 
 
 def _setting(name, default, maximum):
@@ -17,10 +25,10 @@ def _setting(name, default, maximum):
 
 def settings():
     return {
-        "batches": _setting("JOB_COLLECTION_MAX_BATCHES", 12, 100),
+        "batches": _setting("JOB_COLLECTION_MAX_BATCHES", 30, 100),
         "details": _setting("JOB_COLLECTION_MAX_DETAILS", 60, 500),
-        "candidates": _setting("JOB_COLLECTION_MAX_CANDIDATES", 150, 1000),
-        "seconds": _setting("JOB_COLLECTION_MAX_SECONDS", 240, 900),
+        # Hard cap on the whole collection, description reads and retries included.
+        "seconds": _setting("JOB_COLLECTION_MAX_SECONDS", 300, 3600),
     }
 
 
@@ -54,16 +62,21 @@ class Budget:
         self.config = config
         self.cancelled = cancelled or (lambda: False)
         self.clock = clock
-        self.deadline = clock() + config["seconds"]
+        # No "seconds" in the config means no time limit.
+        seconds = config.get("seconds")
+        self.deadline = clock() + seconds if seconds else None
         self.batches = self.details = 0
         # Set once search rounds end: descriptions of collected cards are then read
-        # without the time or fetch limits; only cancellation stops them.
+        # without the fetch limit; only cancellation stops them.
         self.finishing = False
+        # Set for the end-of-search retry: boards that rate-limited may be asked again.
+        self.retrying = False
+
+    def timed_out(self):
+        return self.deadline is not None and self.clock() >= self.deadline
 
     def stopped(self):
-        return self.cancelled() or (
-            not self.finishing and self.clock() >= self.deadline
-        )
+        return self.cancelled() or self.timed_out()
 
     def can_detail(self):
         return not self.stopped() and (
@@ -103,10 +116,25 @@ def collect(
     on_progress=None,
     on_error=None,
     cancelled=None,
+    sleep=time.sleep,
     clock=time.monotonic,
+    background=(),
+    duplicate=None,
 ):
+    """`background` boards read descriptions in their own thread while the rounds go on.
+
+    Before any description fetch, `duplicate(job, others)` may name a kept posting from
+    another board that is the same job; the card is then dropped instead of fetched.
+    """
     budget = Budget(config, cancelled, clock)
-    results, seen, pending = [], [], []
+    # Background reads are not held to the round fetch limit; cancellation or the time
+    # limit stops them, sharing the main deadline.
+    side = Budget(config, cancelled, clock)
+    side.deadline = budget.deadline
+    side.finishing = True
+    lock = threading.Lock()
+    inboxes, workers, failures = {}, [], []
+    results, seen, pending, retry = [], [], [], []
     # First occurrence of every board/role pair comes before additional locations.
     occurrences = {}
     ordered = []
@@ -124,165 +152,247 @@ def collect(
         if on_status and not budget.cancelled():
             on_status(text)
 
-    def enrich(rows):
+    def enrich(rows, budget=budget):
+        """Read descriptions, keep eligible jobs; return how many joined the results."""
         nonlocal results
+        rows = not_elsewhere(rows)
         if not rows:
-            return
+            return 0
         if budget.stopped():
-            pending.extend(rows)
-            return
+            with lock:
+                pending.extend(rows)
+            return 0
         hydrated = hydrate(rows, budget)
-        with collection_step("filter_descriptions") as trace:
-            accepted = []
-            for job in hydrated:
-                if not job.get("description"):
-                    if budget.can_detail():
-                        ingestion_log.drop(job, "description", "no usable description")
-                    else:
-                        # Skipped for a round limit; read it at the checkpoint.
-                        pending.append(job)
-                elif final(job):
-                    accepted.append(job)
-            if trace is not None:
-                trace["result_count"] = len(accepted)
-        with collection_step("merge_unique_results") as trace:
-            merged = unique(results + accepted, [])
-            for job in merged[config["candidates"] :]:
-                ingestion_log.drop(job, "budget", "over the candidate limit")
-            results = merged[: config["candidates"]]
-            if trace is not None:
-                trace["result_count"] = len(results)
-        if on_progress:
-            on_progress(len(results))
+        with lock:
+            before = len(results)
+            with collection_step("filter_descriptions") as trace:
+                accepted = []
+                for job in hydrated:
+                    if job.pop(RETRY_FLAG, False) and not job.get("description"):
+                        # Rate-limited or failed, not empty: try again before the search ends.
+                        retry.append(job)
+                    elif not job.get("description"):
+                        if budget.can_detail():
+                            ingestion_log.drop(job, "description", "no usable description")
+                        else:
+                            # Skipped for a round limit; read it at the checkpoint.
+                            pending.append(job)
+                    elif final(job):
+                        accepted.append(job)
+                if trace is not None:
+                    trace["result_count"] = len(accepted)
+            with collection_step("merge_unique_results") as trace:
+                results = unique(results + accepted, [])
+                if trace is not None:
+                    trace["result_count"] = len(results)
+            added = len(results) - before
+            if on_progress:
+                on_progress(len(results))
+        return added
 
-    def waiting():
-        # Cards that still need a fetched description (inline or cached text needs none).
-        return sum(not job.get("description") for job in pending)
-
-    def budget_filled():
-        return waiting() >= config["details"] - budget.details
-
-    # After every combination's first page, stop searching once waiting cards would
-    # use the remaining fetch budget, so each collected card is read at the checkpoint.
-    while (
-        budget.batches < config["batches"]
-        and not budget.stopped()
-        and len(results) < config["candidates"]
-        and (unvisited or not budget_filled())
-    ):
-        if unvisited:
-            stream = unvisited.pop(0)
-        else:
-            available = [stream for stream in streams if stream.active]
-            if not available:
-                break
-            stream = max(
-                available,
-                key=lambda item: ((item.useful + 1) / (item.raw + 2), -item.calls),
+    def not_elsewhere(rows):
+        # Skip a card's description fetch, on any board, when another board already gave
+        # this job. Cards that arrived with text are left to the merge, which keeps the
+        # longer description.
+        if duplicate is None:
+            return rows
+        with lock:
+            kept_jobs = list(results)
+        kept = []
+        for job in rows:
+            board = job.get("source_platform")
+            match = None if job.get("description") else duplicate(
+                job, [other for other in kept_jobs if other.get("source_platform") != board]
             )
-        if not stream.active:
-            continue
-        with collection_batch(
-            stream.board, budget.batches + 1, stream.offset
-        ) as batch_trace:
-            status(
-                f"Collection round {budget.batches + 1}/{config['batches']}: {stream.board} — collecting another batch."
-            )
-            budget.batches += 1
-            stream.calls += 1
-            try:
-                rows = fetch_cards(stream, budget)
-            except Exception:
-                mark("partial")
-                stream.active = False
-                if on_error:
-                    on_error(
-                        f"{stream.board}: collection failed. Other sources can continue; results may be incomplete."
-                    )
-                else:
-                    raise
-                continue
-            signature = tuple(
-                job.get("url")
-                or (
-                    job.get("title", ""),
-                    job.get("company", ""),
-                    job.get("location", ""),
+            if match is None:
+                kept.append(job)
+            else:
+                ingestion_log.drop(
+                    job,
+                    "deduplicate",
+                    "duplicate posting",
+                    duplicate_of=ingestion_log.matched(
+                        match, "same company, title and city on another board; not fetched"
+                    ),
                 )
-                for job in rows
+        return kept
+
+    def read_in_background(inbox):
+        try:
+            while (item := inbox.get()) is not None:
+                stream, rows = item
+                if not budget.cancelled():
+                    stream.useful += enrich(rows, side)
+        except BaseException as exc:  # Re-raised by the collector after the join.
+            failures.append(exc)
+
+    def queue_background(stream, rows):
+        if stream.board not in inboxes:
+            inboxes[stream.board] = queue.Queue()
+            worker = threading.Thread(
+                target=copy_context().run,
+                args=(read_in_background, inboxes[stream.board]),
+                name=f"descriptions-{stream.board}",
+                daemon=True,
             )
-            if signature and signature == stream.last_page:
-                stream.active = False
+            workers.append(worker)
+            worker.start()
+        inboxes[stream.board].put((stream, rows))
+
+    def _rounds():
+        nonlocal pending, retry
+        # Search until every batch is used (or every stream runs dry); waiting cards are
+        # read at the checkpoint below.
+        while budget.batches < config["batches"] and not budget.stopped():
+            if unvisited:
+                stream = unvisited.pop(0)
+            else:
+                available = [stream for stream in streams if stream.active]
+                if not available:
+                    break
+                stream = max(
+                    available,
+                    key=lambda item: ((item.useful + 1) / (item.raw + 2), -item.calls),
+                )
+            if not stream.active:
                 continue
-            stream.last_page = signature
-            raw_count = len(rows)
-            ingestion_log.collected(stream.board, raw_count)
-            stream.raw += raw_count
-            stream.offset += stream.size
-            if raw_count < stream.size:
-                stream.active = False
-            with collection_step("filter_cards") as trace:
-                eligible = [job for job in rows if early(job)]
-                if trace is not None:
-                    trace["result_count"] = len(eligible)
-            with collection_step("deduplicate_incoming") as trace:
-                fresh = unique(eligible, seen)
-                if trace is not None:
-                    trace["result_count"] = len(fresh)
-            seen.extend(fresh)
-            # Stop fully filtered pages; history-only duplicates can advance to new pages.
-            if rows and not eligible:
-                stream.active = False
-            selected = select_details(
-                fresh,
-                [stream.query],
-                min(
-                    10,
-                    initial_slice if stream.calls == 1 else 10,
-                    config["candidates"] - len(results),
-                ),
+            with collection_batch(
+                stream.board, budget.batches + 1, stream.offset
+            ) as batch_trace:
+                status(
+                    f"Collection round {budget.batches + 1}/{config['batches']}: {stream.board} — collecting another batch."
+                )
+                budget.batches += 1
+                stream.calls += 1
+                try:
+                    rows = fetch_cards(stream, budget)
+                except Exception:
+                    mark("partial")
+                    stream.active = False
+                    if on_error:
+                        on_error(
+                            f"{stream.board}: collection failed. Other sources can continue; results may be incomplete."
+                        )
+                    else:
+                        raise
+                    continue
+                signature = tuple(
+                    job.get("url")
+                    or (
+                        job.get("title", ""),
+                        job.get("company", ""),
+                        job.get("location", ""),
+                    )
+                    for job in rows
+                )
+                if signature and signature == stream.last_page:
+                    stream.active = False
+                    continue
+                stream.last_page = signature
+                raw_count = len(rows)
+                ingestion_log.collected(stream.board, raw_count)
+                stream.raw += raw_count
+                stream.offset += stream.size
+                if raw_count < stream.size:
+                    stream.active = False
+                with collection_step("filter_cards") as trace:
+                    eligible = [job for job in rows if early(job)]
+                    if trace is not None:
+                        trace["result_count"] = len(eligible)
+                with collection_step("deduplicate_incoming") as trace:
+                    fresh = unique(eligible, seen)
+                    if trace is not None:
+                        trace["result_count"] = len(fresh)
+                seen.extend(fresh)
+                # Stop fully filtered pages; history-only duplicates can advance to new pages.
+                if rows and not eligible:
+                    stream.active = False
+                if stream.board in background:
+                    # Read at the board's own pace while the rounds go on.
+                    queue_background(stream, fresh)
+                    continue
+                selected = select_details(
+                    fresh,
+                    [stream.query],
+                    min(10, initial_slice if stream.calls == 1 else 10),
+                )
+                selected_ids = {id(job) for job in selected}
+                pending.extend(job for job in fresh if id(job) not in selected_ids)
+                added = enrich(selected)
+                stream.useful += added
+                if batch_trace is not None:
+                    batch_trace["result_count"] = added
+        # Checkpoint: card collection is over; read every remaining description.
+        budget.finishing = True
+        if pending and not budget.cancelled():
+            status(
+                f"Job search finished; reading descriptions for {len(pending)} collected postings…"
             )
-            selected_ids = {id(job) for job in selected}
-            pending.extend(job for job in fresh if id(job) not in selected_ids)
-            before = len(results)
-            enrich(selected)
-            stream.useful += len(results) - before
-            if batch_trace is not None:
-                batch_trace["result_count"] = len(results) - before
-    # Checkpoint: card collection is over; read every remaining description.
-    budget.finishing = True
-    if pending and not budget.cancelled():
+        deferred_round = 1
+        while pending and not budget.stopped():
+            with collection_batch("mixed", deferred_round, deferred=True) as batch_trace:
+                selected = select_details(pending, [stream.query for stream in streams], 10)
+                chosen = {id(job) for job in selected}
+                pending = [job for job in pending if id(job) not in chosen]
+                added = enrich(selected)
+                if batch_trace is not None:
+                    batch_trace["result_count"] = added
+            deferred_round += 1
+        # Background reads finish before the retries, which ask each board once more.
+        for inbox in inboxes.values():
+            inbox.put(None)
+        if any(worker.is_alive() for worker in workers) and not budget.cancelled():
+            status(
+                "Job search finished; waiting for "
+                + ", ".join(sorted(inboxes))
+                + " descriptions still being read…"
+            )
+        for worker in workers:
+            worker.join()
+        if failures:
+            raise failures[0]
+        # Descriptions a board rate-limited or failed: wait, then read them before ending.
+        budget.retrying = True
+        for wait in RETRY_WAITS:
+            if not retry or budget.stopped():
+                break
+            status(
+                f"Waiting {wait} s, then retrying {len(retry)} descriptions that were rate-limited or failed…"
+            )
+            for _ in range(wait):
+                if budget.stopped():
+                    break
+                sleep(1)
+            if budget.stopped():
+                break
+            rows, retry = retry, []
+            enrich(rows)
+        if budget.cancelled():
+            return []
+        for job in retry:
+            ingestion_log.drop(
+                job, "description", "rate-limited or failed; not read after retries"
+            )
+        # Cards whose description was never read before the time limit.
+        for job in pending:
+            ingestion_log.drop(job, "budget", "time limit reached; description not read")
+        coverage = sum(stream.calls > 0 for stream in streams)
+        # Searching ends when the time limit passes, the batches are used, or every stream runs dry.
+        if budget.timed_out():
+            reason = f"time limit ({config['seconds']} s) reached"
+        elif budget.batches >= config["batches"]:
+            reason = "batch limit reached"
+        else:
+            reason = "collection finished"
         status(
-            f"Job search finished; reading descriptions for {len(pending)} collected postings…"
+            f"Adaptive {reason}: {len(results)} eligible postings; {budget.batches}/{config['batches']} search batches, {budget.details + side.details} new description fetches; {coverage}/{len(streams)} search combinations visited. Find more jobs can expand the pool."
         )
-    deferred_round = 1
-    while pending and not budget.stopped() and len(results) < config["candidates"]:
-        with collection_batch("mixed", deferred_round, deferred=True) as batch_trace:
-            before = len(results)
-            selected = select_details(
-                pending,
-                [stream.query for stream in streams],
-                min(10, config["candidates"] - len(results)),
-            )
-            chosen = {id(job) for job in selected}
-            pending = [job for job in pending if id(job) not in chosen]
-            enrich(selected)
-            if batch_trace is not None:
-                batch_trace["result_count"] = len(results) - before
-        deferred_round += 1
-    if budget.cancelled():
-        return []
-    for job in pending:
-        ingestion_log.drop(job, "budget", "not processed before the collection limit")
-    coverage = sum(stream.calls > 0 for stream in streams)
-    reason = (
-        "time budget reached"
-        if budget.clock() >= budget.deadline
-        else "description budget filled"
-        if budget.details >= config["details"]
-        else "collection finished"
-    )
-    status(
-        f"Adaptive {reason}: {len(results)} eligible postings; {budget.batches}/{config['batches']} search batches, {budget.details} new description fetches; {coverage}/{len(streams)} search combinations visited. Find more jobs can expand the pool."
-    )
-    return results
+        return results
+
+    try:
+        return _rounds()
+    finally:
+        # Stop idle workers on every exit, including a raised card error.
+        for inbox in inboxes.values():
+            inbox.put(None)
+

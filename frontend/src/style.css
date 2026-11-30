@@ -58,6 +58,18 @@ a:focus-visible,
   outline: 3px solid #4f46e5;
   outline-offset: 3px;
 }
+/* Indeterminate progress bar: a 35%-wide fill sliding across its track. */
+.progress-indeterminate {
+  animation: search-progress 1.6s ease-in-out infinite alternate;
+}
+@keyframes search-progress {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(185%);
+  }
+}
 /* Respect the user’s reduced-motion preference for transitions and scrolling. */
 @media (prefers-reduced-motion: reduce) {
   *,

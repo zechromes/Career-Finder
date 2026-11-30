@@ -5,8 +5,10 @@ def register_routers(app):
     from backend.profiles import storage, upload, service as profiles_service
     from backend.search import service as search_service
     from backend import configuration, pages as page_service, api_keys as key_service
+    from backend import cache as cache_service
     from . import (
         api_keys,
+        cache,
         uploads,
         searches,
         configuration as config_routes,
@@ -24,6 +26,7 @@ def register_routers(app):
         (searches, search_service),
         (config_routes, configuration),
         (api_keys, key_service),
+        (cache, cache_service),
         (pages, page_service),
     ):
         app.include_router(router.build_router(service))

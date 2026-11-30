@@ -1,6 +1,7 @@
 """Small-corpus lexical ranking and deterministic reciprocal rank fusion."""
 
 import json
+import logging
 import math
 import os
 import re
@@ -9,6 +10,8 @@ from datetime import date
 from functools import lru_cache
 from backend.search.embedding_text import entry_year, profile_embedding_text
 from backend.search.filters import LEVEL_PATTERNS
+
+LOGGER = logging.getLogger(__name__)
 
 
 # Retrieval tuning defaults; RETRIEVAL_WEIGHTS (a JSON object) overrides any key.
@@ -32,10 +35,18 @@ DEFAULT_RETRIEVAL_WEIGHTS = {
     },
     # Skill and role-word matches an entry needs for full relevance, and the minimum.
     "relevance": {"full_at": 3, "floor": 0.25},
+    # Experiments, off by default: keep each skill group's N strongest skills (0 = all),
+    # search the "Other skills" leftovers, and HyDE ads from the profile or market-style.
+    "skill_group_size": 0,
+    "catch_all_skills": True,
+    "hyde_style": "profile",
+    # Seniority step also moves down neutral titles whose posting asks for more years.
+    "description_years": False,
 }
 
 
 def retrieval_weights():
+    """Defaults, then RETRIEVAL_WEIGHTS."""
     raw = os.getenv("RETRIEVAL_WEIGHTS", "").strip()
     try:
         override = json.loads(raw) if raw else {}
@@ -144,7 +155,9 @@ def _mentions(skill, text_tokens):
     return any(key <= words for key in skill_names(skill))
 
 
-def _evidence_votes(profile, target_roles, with_experience=True, hyde=False):
+def _evidence_votes(
+    profile, target_roles, with_experience=True, hyde=False
+):
     """Weight each query by resume evidence within its family's vote; weights sum to 1.
 
     Without experience, entries only weight the skill queries and are never searched.
@@ -289,13 +302,17 @@ def _evidence_votes(profile, target_roles, with_experience=True, hyde=False):
             groups[index] = (name, [*members, skill], "")
             grouped.add(key)
     rest = [skill for skill in skills if skill.lower() not in grouped]
-    if rest:
+    # Without any groups the leftovers are all the skills, not a catch-all, so they stay.
+    if rest and (not groups or config["catch_all_skills"]):
         groups.append(("Other skills" if groups else "", rest, ""))
     skill_queries = {}
     for name, members, sentence in groups:
         strong = sorted(
             (skill for skill in members if skill in kept), key=evidence.get, reverse=True
         )
+        if config["skill_group_size"]:
+            # A long group's centroid resembles no posting; keep its strongest skills.
+            strong = strong[: int(config["skill_group_size"])]
         if not strong:
             continue
         # The written sentence names every group skill, so use it only when none were dropped;
@@ -354,6 +371,7 @@ def _evidence_votes(profile, target_roles, with_experience=True, hyde=False):
         return f"{summary} Using {used}." if used else summary
 
     role_queries = {role: 1.0 for role in roles}
+    ad_queries = {}
     if hyde and config["votes"]["roles"]:
         from backend.search.hyde import HYDE_PREFIX, job_ads
 
@@ -363,18 +381,22 @@ def _evidence_votes(profile, target_roles, with_experience=True, hyde=False):
             [experience_text(entry) for entry, _ in experience[:2]],
             data.get("years_of_experience"),
             data.get("career_level") or "unknown",
+            style=config["hyde_style"],
         )
-        if ads:
-            role_queries = {
-                f"{HYDE_PREFIX}{ad}": share for ad, share in zip(ads, (0.4, 0.35, 0.25))
-            }
+        ad_queries = {
+            f"{HYDE_PREFIX}{ad}": share for ad, share in zip(ads, (0.4, 0.35, 0.25))
+        }
+    if ad_queries:
+        role_queries, ad_queries = ad_queries, {}
 
     votes = defaultdict(float)
-    for scored, vote in (
-        (role_queries, config["votes"]["roles"]),
-        (skill_queries, config["votes"]["skills"]),
-        (soft_query, config["votes"]["soft_skills"]),
+    for name, scored, vote in (
+        ("roles", role_queries, config["votes"]["roles"]),
+        ("hyde", ad_queries, config["votes"]["roles"]),
+        ("skills", skill_queries, config["votes"]["skills"]),
+        ("soft_skills", soft_query, config["votes"]["soft_skills"]),
         (
+            "experience",
             {experience_text(entry): weight for entry, weight in experience}
             if with_experience
             else {},
@@ -382,7 +404,7 @@ def _evidence_votes(profile, target_roles, with_experience=True, hyde=False):
         ),
     ):
         # A family set to zero votes is not searched at all.
-        if not vote:
+        if not vote or not scored:
             continue
         total = sum(scored.values())
         for query, weight in scored.items():
@@ -442,10 +464,10 @@ def _legacy_weights(profile, target_roles=()):
     return dict(weights)
 
 
-QUERY_BUILDERS = ("evidence", "skills", "legacy", "hyde")
-# Searches use hyde unless QUERY_BUILDER says otherwise; a failed ad generation falls back to
-# the evidence builder's role titles.
-DEFAULT_QUERY_BUILDER = "hyde"
+QUERY_BUILDERS = ("evidence", "skills", "legacy", "hyde", "architect")
+# Searches use the query architect (the Playground's Pre-Retrieval) unless QUERY_BUILDER says
+# otherwise; a failed plan falls back to hyde, whose failed ads fall back to role titles.
+DEFAULT_QUERY_BUILDER = "architect"
 
 
 # QUERY_BUILDER=skills searches skills only, with experience as their weight; legacy keeps the
@@ -471,6 +493,15 @@ def retrieval_query_weights(profile, target_roles=(), builder=None):
     name = _builder(builder)
     if name == "legacy":
         return _legacy_weights(profile, target_roles)
+    if name == "architect":
+        from backend.search import query_architect
+
+        try:
+            weights = query_architect.weighted_queries(query_architect.plan(profile, target_roles))
+        except query_architect.ArchitectError as exc:
+            LOGGER.warning("Query architect failed (%s); using the hyde builder.", exc)
+            weights = {}
+        return weights or retrieval_query_weights(profile, target_roles, "hyde")
     return _evidence_votes(
         profile, target_roles, with_experience=name != "skills", hyde=name == "hyde"
     )
@@ -521,13 +552,9 @@ class BM25Index:
         ][:limit]
 
 
-def bm25_rank(texts, query, limit):
-    """Compatibility helper for callers with a single query."""
-    return BM25Index(texts).rank(query, limit)
-
-
 # Combine rank positions so lexical and semantic scores need not share a scale.
-def reciprocal_rank_fusion(rankings, limit, constant=60, weights=None):
+def fusion_scores(rankings, constant=60, weights=None):
+    """Each key's weighted RRF score over the rankings."""
     scores = defaultdict(float)
     if weights is not None and len(weights) != len(rankings):
         raise ValueError("One weight is required per ranking")
@@ -536,4 +563,9 @@ def reciprocal_rank_fusion(rankings, limit, constant=60, weights=None):
             scores[key] += (weights[index] if weights is not None else 1) / (
                 constant + rank
             )
+    return scores
+
+
+def reciprocal_rank_fusion(rankings, limit, constant=60, weights=None):
+    scores = fusion_scores(rankings, constant, weights)
     return sorted(scores, key=lambda key: (-scores[key], str(key)))[:limit]

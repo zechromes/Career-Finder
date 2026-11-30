@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from langchain_core.documents import Document
 from langchain_core.runnables import RunnableLambda
 from backend.search.collection import _description_value, fetch_job_vacancies
-from backend.schemas.evaluation import JobEvaluation, RequirementSet
+from backend.schemas.evaluation import AssessmentOutput, RequirementSet
 from backend.evaluation.providers import evaluate_jobs
 
 
@@ -63,8 +63,8 @@ class DescriptionCaptureTests(unittest.TestCase):
         self.assertEqual(jobs[0]["description"], "Python required.")
 
     def test_absent_description_cannot_produce_invented_analysis(self):
-        evaluation = JobEvaluation(
-            fit_category="strong_match",
+        evaluation = AssessmentOutput(
+            fit_score=9,
             experience_alignment="meets",
             about_company="Invented company facts",
             candidate_requirements=["Invented skill"],

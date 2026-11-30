@@ -36,17 +36,24 @@ def profile_embedding_text(profile):
 
 # Heading patterns separate retrieval noise from requirement-bearing sections.
 _NOISE = re.compile(
-    r"^(?:about (?:us|the company|our company)|who we are|our (?:company|story|mission|values)|"
-    r"(?:perks (?:and|&) )?benefits|what we offer|why (?:join|work (?:with|for)) us|"
+    r"^(?:about (?:us|the company|our company)|the company|who we are|our (?:company|story|mission|values|culture)|"
+    r"(?:perks (?:and|&) )?benefits|perks|what we offer(?: you)?|what(?:['’]s| is)? on offer|"
+    r"what you(?:['’]ll| will) get|why (?:join|work (?:with|for|at)) .+|life at .+|"
     r"compensation(?: (?:and|&) benefits)?|equal (?:employment )?opportunity(?: employer)?|"
-    r"diversity(?:,? equity)?(?: (?:and|&) inclusion)?|how to apply|application (?:process|instructions)|"
+    r"diversity(?:,? equity)?(?: (?:and|&) inclusion)?|belonging)$",
+    re.I,
+)
+# Footers run to the end of the posting; only a recognised section heading resumes.
+_FOOTER = re.compile(
+    r"^(?:how to apply|application (?:process|instructions)|"
     r"privacy(?: notice| policy)?|legal(?: notice| disclaimer)?)$",
     re.I,
 )
+_BULLET = re.compile(r"^[•*\-–]\s")
 _KEEP = re.compile(
     r"^(?:(?:key |main |your )?(?:responsibilities|duties)|(?:job |role )?requirements|"
     r"(?:required |preferred |minimum )?qualifications|(?:technical |required |preferred )?skills|"
-    r"(?:about|the) (?:role|position|opportunity)|job description|what you(?:['’]ll| will) (?:do|bring)|"
+    r"(?:about (?:the )?|the )(?:role|position|opportunity)|job description|what you(?:['’]ll| will) (?:do|bring)|"
     r"what we(?:['’]re| are) looking for|experience|education)$",
     re.I,
 )
@@ -56,26 +63,46 @@ _KEEP = re.compile(
 def clean_job_description(description):
     text = str(description or "")
     text = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", "", text, flags=re.I | re.S)
+    # \0 marks HTML list items and \1 heading/bold markup; both are removed before keeping.
+    text = re.sub(r"<li\b[^>]*>", "\n\0", text, flags=re.I)
+    text = re.sub(r"<(?:h[1-6]|strong|b)\b[^>]*>", "\1", text, flags=re.I)
     text = re.sub(
         r"</?(?:p|div|h[1-6]|li|ul|ol|br|section)\b[^>]*>", "\n", text, flags=re.I
     )
     text = unescape(re.sub(r"<[^>]+>", "", text))
     kept = []
-    skipping = False
+    skipping = None  # "section" until the next heading, "footer" until a _KEEP heading
     for raw in text.splitlines():
         line = re.sub(r"\s+", " ", raw).strip()
+        bullet = line.startswith("\0") or _BULLET.match(line)
+        marked = line.startswith(("\1", "#", "**")) or line.endswith(":")
+        line = line.replace("\0", "").replace("\1", "").strip()
         if not line:
             continue
         heading, separator, remainder = line.partition(":")
-        heading = heading.strip(" #*•-–\t")
+        heading = heading.strip(" #*•-–\t?!")
+        if _FOOTER.fullmatch(heading):
+            skipping = "footer"
+            continue
         if _NOISE.fullmatch(heading):
-            skipping = True
+            skipping = "section"
             continue
         if _KEEP.fullmatch(heading):
-            skipping = False
+            skipping = None
             if separator and remainder.strip():
                 kept.append(remainder.strip())
             continue
+        # An unrecognised heading ends a noise section, so unfamiliar sections are kept.
+        # shortcut: needs heading markup (HTML, markdown, trailing colon); an unmarked
+        # plain-text heading after a noise section stays dropped.
+        if (
+            skipping == "section"
+            and marked
+            and not bullet
+            and len(line.split()) <= 5
+            and not re.search(r"[.,;!?]", line.rstrip(":?! "))
+        ):
+            skipping = None
         if not skipping:
             # Remove common standalone application/legal boilerplate only.
             if re.match(

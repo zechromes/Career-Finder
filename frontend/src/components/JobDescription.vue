@@ -11,7 +11,14 @@ const blocks = computed(() => {
     start?: number
   }[] = []
   let paragraphBreak = false
-  for (const raw of (props.text || '').replace(/\r\n/g, '\n').split('\n')) {
+  // Scrapers put inline bold on its own line mid-sentence; rejoin it so it is not read as a heading.
+  const text = (props.text || '')
+    .replace(/\r\n/g, '\n')
+    .replace(
+      /(?<=\S)[ \t]*\n[ \t]*(\*\*[^*\n]+\*\*)[ \t]*\n[ \t]*(?=([a-z,.;:!?)]))/g,
+      (_, bold, next) => (/[a-z]/.test(next) ? ` ${bold} ` : ` ${bold}`),
+    )
+  for (const raw of text.split('\n')) {
     const line = raw.trim()
     if (!line) {
       paragraphBreak = true

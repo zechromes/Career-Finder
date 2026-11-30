@@ -165,7 +165,11 @@ class RoleFirstPipelineTests(unittest.TestCase):
             self.assertEqual(state["test-run"]["status"], "complete")
             self.assertEqual(fetch.call_args.args[0], options["queries"])
             self.assertEqual(vectorize.call_args.args[0], jobs)
-            self.assertEqual(evaluate.call_args.args[1], documents)
+            # Post-Retrieval copies each document; content and order reach evaluation unchanged.
+            self.assertEqual(
+                [doc.page_content for doc in evaluate.call_args.args[1]],
+                [doc.page_content for doc in documents],
+            )
             self.assertEqual(
                 [
                     {key: doc.metadata[key] for key in jobs[0]}

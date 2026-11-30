@@ -31,7 +31,10 @@ class ReviewTests(unittest.TestCase):
         )
 
     def test_combined_intake_accepts_once_and_rejects_invalid_outputs(self):
-        with patch("langchain_openai.ChatOpenAI") as client:
+        # Uploads default to Claude; this exercises the OpenAI client path.
+        with patch.dict("os.environ", {"OPENAI_UPLOAD_MODEL": "gpt-4o-mini"}), patch(
+            "langchain_openai.ChatOpenAI"
+        ) as client:
             invoke = client.return_value.with_structured_output.return_value.invoke
             invoke.return_value = {
                 "document_type": "resume",
@@ -335,12 +338,13 @@ class ReviewTests(unittest.TestCase):
         from types import SimpleNamespace
         from langchain_core.runnables import RunnableLambda
         from backend.evaluation.providers import evaluate_jobs
-        from backend.schemas.evaluation import JobEvaluation, RequirementSet
+        from backend.schemas.evaluation import AssessmentOutput, RequirementSet
 
-        response = JobEvaluation(
+        response = AssessmentOutput(
             match_rationale="Synthetic",
             missing_skills=[],
             apply_url="https://example.test/job",
+            fit_score=6,
         )
         operation = Mock(return_value=response)
         client = SimpleNamespace(
@@ -393,3 +397,59 @@ class ResumeReaderModelTests(unittest.TestCase):
             extraction.profile_llm("gpt-4o-mini")
             self.assertEqual(client.call_args.kwargs["temperature"], 0)
             self.assertNotIn("reasoning_effort", client.call_args.kwargs)
+            extraction.profile_llm("gpt-5.4-mini")
+            self.assertEqual(client.call_args.kwargs["reasoning_effort"], "none")
+            extraction.profile_llm("gpt-5-mini")
+            self.assertEqual(client.call_args.kwargs["reasoning_effort"], "minimal")
+
+    def test_claude_and_gemini_models_use_their_own_provider(self):
+        from backend.profiles import extraction
+
+        with patch("langchain_anthropic.ChatAnthropic") as claude, patch(
+            "langchain_google_genai.ChatGoogleGenerativeAI"
+        ) as gemini, patch("langchain_openai.ChatOpenAI") as openai:
+            extraction.profile_llm("claude-haiku-5-5")
+            extraction.profile_llm("claude-sonnet-5-5")
+            extraction.profile_llm("claude-opus-5-5")
+            extraction.profile_llm("gemini-3.8-flash")
+            extraction.profile_llm("gemini-3.5-flash-lite")
+        haiku, sonnet, opus = claude.call_args_list
+        self.assertEqual(haiku.kwargs["model"], "claude-haiku-5-5")
+        self.assertEqual(haiku.kwargs["max_tokens"], 16000)
+        # Each model's own "no thinking" form; Opus 5.5 can only lower effort.
+        self.assertEqual(haiku.kwargs["thinking"], {"type": "disabled"})
+        self.assertEqual(sonnet.kwargs["thinking"], {"type": "between_tools"})
+        self.assertNotIn("thinking", opus.kwargs)
+        self.assertEqual(opus.kwargs["model_kwargs"], {"output_config": {"effort": "low"}})
+        flash, lite = gemini.call_args_list
+        self.assertEqual(flash.kwargs["thinking_budget"], 0)
+        self.assertEqual(lite.kwargs["thinking_level"], "minimal")
+        openai.assert_not_called()
+
+    def test_claude_calls_the_schema_tool_itself_instead_of_being_forced(self):
+        from types import SimpleNamespace
+        from backend.profiles import extraction
+        from backend.schemas.resume import ResumeDocumentCheck
+
+        bound = SimpleNamespace(
+            invoke=lambda messages: SimpleNamespace(
+                tool_calls=[{"args": {"document_type": "resume"}}]
+            )
+        )
+        llm = SimpleNamespace(bind_tools=lambda tools, tool_choice: bound)
+        with patch.object(extraction, "profile_llm", return_value=llm) as client, patch.object(
+            llm, "bind_tools", wraps=llm.bind_tools
+        ) as bind:
+            result = extraction.structured_output(
+                "claude-sonnet-5-5", ResumeDocumentCheck, "Classify.", "Text"
+            )
+        self.assertEqual(result.document_type, "resume")
+        # Sonnet 5.5 rejects a forced tool call ("tool"/"any"), so the choice stays automatic.
+        self.assertEqual(bind.call_args.kwargs["tool_choice"], "auto")
+        client.assert_called_once_with("claude-sonnet-5-5")
+
+        bound.invoke = lambda messages: SimpleNamespace(tool_calls=[])
+        with patch.object(extraction, "profile_llm", return_value=llm), self.assertRaises(
+            RuntimeError
+        ):
+            extraction.structured_output("claude-haiku-5-5", ResumeDocumentCheck, "Classify.", "Text")

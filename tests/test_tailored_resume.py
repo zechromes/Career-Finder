@@ -23,7 +23,7 @@ DRAFT = {
     "name": "Sam Example",
     "headline": "Data Engineer",
     "contact": ["sam@example.test"],
-    "profile_points": ["Built Python ETL pipelines on Airflow at Acme"],
+    "summary": "Data engineer with two years of experience building data pipelines.",
     "skills": ["Python", "Airflow", "Kubernetes"],
     "sections": [
         {
@@ -79,10 +79,12 @@ class TailoredResumeTests(unittest.TestCase):
         self.assertIn("40 million rows", prompt)
         self.assertIn("- [not_met] Kubernetes", prompt)
         self.assertIn("Never add, estimate or inflate", prompt)
-        # The guide's structure: career profile, achievement statements, early-career Education.
-        self.assertIn("profile_points: the career profile, 3 to 5", prompt)
+        # The guide's structure: a tool-free summary, achievement statements, early-career Education.
+        self.assertIn("summary: a professional summary, one paragraph", prompt)
+        self.assertIn("Never name tools, software", prompt)
         self.assertIn("active verb + task + outcome or purpose", prompt)
         self.assertIn("this candidate is not early-career", prompt)
+        self.assertNotIn("UNSW", prompt)
         self.assertEqual(resume["gaps"], ["Kubernetes"])
         self.assertIn("Cut pipeline costs by 30%", resume["unverified"])
 
@@ -155,14 +157,14 @@ class TailoredResumeTests(unittest.TestCase):
             {
                 "name": "Sam Example Resume",
                 "contact": ["0400 123 123", "Date of birth: 1 Jan 2000", "Gender: female", "Sydney NSW"],
-                "profile_points": ["o Built pipelines.", "o", "operated Airflow"],
+                "summary": "  **Data engineer**   building   pipelines ",
             }
         )
         clean = tailoring.tidy(draft)
         self.assertEqual(clean.name, "Sam Example")
         self.assertEqual(clean.contact, ["0400 123 123", "Sydney NSW"])
-        # An "o " bullet is stripped, but a word starting with "o" is kept.
-        self.assertEqual(clean.profile_points, ["Built pipelines", "o", "operated Airflow"])
+        # Markup and repeated spaces are removed from the summary.
+        self.assertEqual(clean.summary, "Data engineer building pipelines")
 
     def test_early_career_from_level_or_years(self):
         self.assertTrue(tailoring.early_career({"career_level": "graduate"}))

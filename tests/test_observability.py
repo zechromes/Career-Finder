@@ -178,7 +178,7 @@ class TracingTests(unittest.TestCase):
             lambda job: True,
             lambda job: True,
             lambda rows, previous: rows,
-            dict(batches=2, details=10, candidates=50, seconds=120),
+            dict(batches=2, details=10),
         )
         self.assertEqual(len(rows), 2)
         created = [call.kwargs for call in self.client.create_run.call_args_list]

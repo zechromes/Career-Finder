@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import unicodedata
 from concurrent.futures import Future, TimeoutError
 from threading import Lock
 
@@ -11,8 +10,10 @@ from langchain_core.prompts import ChatPromptTemplate
 from backend.paths import JOB_REQUIREMENT_CACHE_DIR
 from backend.schemas.evaluation import (
     ExtractedRequirements,
+    JobEvaluation,
     RequirementSet,
     ReferencedRequirements,
+    RequirementVerdict,
 )
 from backend.evaluation.cache import cached_assessment
 from backend.evaluation.evidence import quoted
@@ -268,19 +269,12 @@ class RequirementLoader:
         return result
 
 
-# Typographic variants a model may substitute when copying text back.
-_TYPOGRAPHY = str.maketrans(
-    {"‘": "'", "’": "'", "‚": "'", "‛": "'", "“": '"', "”": '"', "„": '"', "–": "-", "—": "-"}
-)
-
-
-def _copy_text(value):
-    """Compare copied text without invisible spacing or typographic differences."""
-    text = unicodedata.normalize("NFKC", str(value or "")).translate(_TYPOGRAPHY)
-    return " ".join(text.replace("​", "").split())
-
-
 def align_assessment(evaluation, requirements):
+    """Return a JobEvaluation whose verdicts carry the shared requirement fields.
+
+    The model returns only requirement_id, verdict and resume_quotes per verdict; the
+    shared wording is copied in here, so it is always exact.
+    """
     expected = {row.requirement_id: row for row in requirements.requirements}
     rows = evaluation.requirement_verdicts
     ids = [row.requirement_id for row in rows]
@@ -289,23 +283,15 @@ def align_assessment(evaluation, requirements):
             "invalid_output",
             "Assessment must evaluate every shared requirement ID exactly once.",
         )
-    aligned = []
     by_id = {row.requirement_id: row for row in rows}
     fields = ("requirement", "importance", "job_quote", "section", "type")
-    for key, criterion in expected.items():
-        row = by_id[key]
-        for field in fields:
-            if _copy_text(getattr(row, field)) != _copy_text(getattr(criterion, field)):
-                raise EvaluationFailure(
-                    "invalid_output",
-                    f"Assessment changed shared requirement {key} ({field}). "
-                    "Copy that field exactly from the shared requirements. "
-                    "Retry failed evaluations.",
-                )
-        # Keep the shared wording exactly, including characters a model cannot echo.
-        aligned.append(
-            row.model_copy(update={field: getattr(criterion, field) for field in fields})
+    aligned = [
+        RequirementVerdict(
+            **by_id[key].model_dump(include={"requirement_id", "verdict", "resume_quotes", "explanation"}),
+            **{field: getattr(criterion, field) for field in fields},
         )
+        for key, criterion in expected.items()
+    ]
     # The legacy years guard must not turn preferred/unclear criteria into a
     # mandatory prerequisite outside the shared list.
     if evaluation.minimum_professional_years is not None and not any(
@@ -322,11 +308,8 @@ def align_assessment(evaluation, requirements):
             "criterion's job_quote. For preferred/unclear criteria or no explicit "
             "minimum, use null and an empty string; do not invent a requirement.",
         )
-    return evaluation.model_copy(
-        update={
-            "requirement_verdicts": aligned,
-            "candidate_requirements": [
-                row.requirement for row in requirements.requirements
-            ],
-        }
+    return JobEvaluation(
+        **evaluation.model_dump(exclude={"requirement_verdicts", "candidate_requirements"}),
+        requirement_verdicts=aligned,
+        candidate_requirements=[row.requirement for row in requirements.requirements],
     )

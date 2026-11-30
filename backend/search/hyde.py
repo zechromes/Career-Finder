@@ -34,6 +34,21 @@ Most recent work:
 {experience}"""
 
 
+# Ads of the kind employers post: no candidate work is given, so no project is described.
+MARKET_PROMPT = """Write {count} short, different job ads of the kind employers commonly post for
+the target roles below, at this candidate's level, that the candidate would match.
+Each ad: a common job title, then 3-4 sentences of typical responsibilities and requirements.
+
+Rules:
+- Describe the role as an employer advertises it; never a specific product or project.
+- Name only skills, tools and domains from the list below; add none.
+- Seniority level: {level}. {years_rule}
+- No company names, salary, benefits or culture statements.
+
+Target roles: {roles}
+Strongest skills: {skills}"""
+
+
 class _Ads(BaseModel):
     ads: list[str] = Field(min_length=1, max_length=3)
 
@@ -55,11 +70,14 @@ def _generate(prompt):
     return profile_llm(profile_model_id("openai")).with_structured_output(_Ads).invoke(prompt).ads
 
 
-def job_ads(roles, skills, experience, years=None, level="unknown", count=3):
-    """Up to `count` ads, or [] when generation fails or the profile names nothing to search."""
+def job_ads(roles, skills, experience, years=None, level="unknown", count=3, style="profile"):
+    """Up to `count` ads, or [] when generation fails or the profile names nothing to search.
+
+    style="market" leaves the candidate's work out, so ads read like common postings."""
     if not (roles or skills):
         return []
-    prompt = PROMPT.format(
+    # The cache key hashes the full prompt, so each style caches separately.
+    prompt = (MARKET_PROMPT if style == "market" else PROMPT).format(
         count=count,
         level=level if level and level != "unknown" else "match the work below",
         years_rule=_years_rule(years),

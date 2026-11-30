@@ -42,9 +42,10 @@ resumes; multi-board collection; filtering and deduplication; hybrid retrieval;
 independent fit assessments by three models; results and job details; job
 actions; exports; incremental searches; targeted retries; cancellation; cache
 reuse; optional tracing; dismissal-based shortlist ordering; a pipeline
-playground; a per-job tailored resume; a labeled dataset built from job actions.
+playground; a per-job tailored resume; a per-job cover letter backed by web research
+on the company; a labeled dataset built from job actions.
 
-**Not included:** automatic job applications; cover letters; guarantees that
+**Not included:** automatic job applications; guarantees that
 postings are open or that every matching vacancy is found; employment outcomes;
 user accounts, tenant isolation and production authorization; hosting through
 LangSmith Studio; Greenhouse, Lever or Glassdoor as sources.
@@ -83,22 +84,22 @@ invented profile.
 
 - Let the candidate correct every extracted field before searching.
 - Support target roles, locations, boards, posting age, work arrangement,
-  seniority, exclusions and shortlist size.
+  seniority and exclusions.
 - Normalize locations internally; never ask for board-specific location codes.
   Empty location means worldwide, within board and budget limits.
-- Offer shortlist sizes Automatic (default: the whole pool up to 200 jobs, else the
-  top 100), 15, 50, 100 or all retrieved jobs.
+- Evaluate a fixed shortlist: the top 50 after reranking the top 150 retrieved jobs.
 - Keep explicit seniority choices over the automatic early-career ordering.
 
 **Acceptance:** One location input works across boards. Preferences survive
-navigation. The shortlist size controls evaluation, not per-board collection.
+navigation. The shortlist size limits evaluation, not per-board collection.
 
 ### FR-03 — Bounded adaptive collection · P0
 
 - Offer LinkedIn, Indeed, SEEK, Google Jobs and Adzuna.
-- Share one budget across selected boards: 12 collector batches, 60 app
-  description fetches, 150 eligible candidates, 240-second soft deadline, each
-  configurable separately from shortlist size.
+- Share one budget across selected boards: 30 collector batches, each always run
+  (no time limit, no cap on eligible jobs), and 60 app description fetches during
+  the rounds; every collected card is read afterwards. Configurable separately
+  from shortlist size.
 - Visit each board/role combination before expanding; then prefer streams that
   yield eligible unique postings. Stop exhausted or repeating streams.
 - Never present collector calls as exact HTTP-request counts.
@@ -246,8 +247,10 @@ inherit it. "All jobs" keeps every retrieved job.
 ### FR-14 — Pipeline playground · P1
 
 - `/eval` runs Upload (profile plus a check against the resume text), Ingestion
-  (live collection with kept and dropped jobs) or Retrieval (ranking with queries
-  and weights, optional relevance marks and metrics) on its own.
+  (live collection with kept and dropped jobs), Pre-Retrieval (hard pre-filter and
+  search queries), Retrieval (plain hybrid ranking) or Post-Retrieval (rerank,
+  seniority, fit blend and shortlist) on its own, with optional relevance marks
+  and metrics.
 - Runs are explicit, may make live calls, are never saved and never change searches.
 
 **Acceptance:** Opening the page makes no calls. A run creates no workspace or file.

@@ -18,8 +18,7 @@ async function start() {
     | undefined
   if (
     navigation?.type !== 'reload' &&
-    !['/', '/eval'].includes(router.currentRoute.value.path) &&
-    !router.currentRoute.value.path.startsWith('/eval/datasets/')
+    !['/', '/eval'].includes(router.currentRoute.value.path)
   ) {
     await router.replace('/')
   }

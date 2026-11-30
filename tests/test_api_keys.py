@@ -30,7 +30,8 @@ class ApiKeySettingsTest(unittest.TestCase):
         patch.object(api_keys, "load_dotenv", lambda: None).start()
         patch.object(api_keys, "_forget_checks", lambda: None).start()
         os.environ.pop("ANTHROPIC_API_KEY", None)
-        os.environ.pop("GOOGLE_API_KEY", None)
+        for variable in ("GOOGLE_API_KEY", "SERPAPI_API_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY"):
+            os.environ.pop(variable, None)
         api_keys.load()
         self.client = TestClient(app)
 
@@ -73,6 +74,36 @@ class ApiKeySettingsTest(unittest.TestCase):
         self.file.write_text(json.dumps({"google": FAKE}))
         api_keys.load()
         self.assertEqual(os.environ["GOOGLE_API_KEY"], FAKE)
+
+    def test_adzuna_needs_app_id_and_saves_both_values(self):
+        missing = self.client.put("/api/settings/keys/adzuna", json={"api_key": FAKE})
+        self.assertEqual(missing.status_code, 422)
+        check = MagicMock()
+        with patch.object(api_keys, "urlopen", check):
+            response = self.client.put(
+                "/api/settings/keys/adzuna",
+                json={"api_key": FAKE, "app_id": "synthetic-app"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("app_id=synthetic-app", check.call_args.args[0].full_url)
+        self.assertEqual(
+            (os.environ["ADZUNA_APP_ID"], os.environ["ADZUNA_APP_KEY"]),
+            ("synthetic-app", FAKE),
+        )
+        adzuna = {item["provider"]: item for item in response.json()}["adzuna"]
+        self.assertEqual((adzuna["source"], adzuna["needs_app_id"]), ("settings", True))
+        self.assertNotIn(FAKE, response.text)
+        self.client.delete("/api/settings/keys/adzuna")
+        self.assertNotIn("ADZUNA_APP_ID", os.environ)
+        self.assertNotIn("ADZUNA_APP_KEY", os.environ)
+
+    def test_saved_adzuna_and_serpapi_keys_apply_at_startup(self):
+        self.file.write_text(
+            json.dumps({"serpapi": FAKE, "adzuna": ["synthetic-app", FAKE]})
+        )
+        api_keys.load()
+        self.assertEqual(os.environ["SERPAPI_API_KEY"], FAKE)
+        self.assertEqual(os.environ["ADZUNA_APP_ID"], "synthetic-app")
 
     def test_unknown_provider_is_rejected(self):
         response = self.client.put("/api/settings/keys/other", json={"api_key": FAKE})

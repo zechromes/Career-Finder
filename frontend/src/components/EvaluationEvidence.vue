@@ -147,7 +147,7 @@ const colors: Record<string, string> = {
             ? labels[model.status]
             : model.score == null
               ? labels[model.fit_category]
-              : `${model.score}/100`
+              : `${model.score}/10`
         }}</span
         ><span
           v-if="model.status === 'complete' && model.score != null"
@@ -157,8 +157,8 @@ const colors: Record<string, string> = {
       </button>
     </div>
     <p v-if="models.length" class="mt-3 text-xs text-slate-600 dark:text-slate-300">
-      Each model decides its own verdict. The overall verdict needs every model to agree;
-      disagreement or an incomplete assessment keeps it For review.
+      Each model scores the job from 1 to 10. The overall verdict comes from the average once
+      every model has finished: 8–10 Strong match, 5–7 For review, 1–4 Not recommended.
     </p>
     <div
       v-if="status === 'failed'"

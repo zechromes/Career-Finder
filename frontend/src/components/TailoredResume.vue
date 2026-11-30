@@ -69,7 +69,7 @@ function plainText(value: Resume) {
   return [
     value.name,
     value.contact?.join(' | '),
-    ...(profile.length ? ['', 'CAREER PROFILE', ...profile] : []),
+    ...(profile.length ? ['', 'PROFESSIONAL SUMMARY', ...profile] : []),
     ...sections.filter((item) => !closing.includes(item.title)).flatMap(section),
     ...(value.skills?.length ? ['', 'TECHNICAL SKILLS', value.skills.join(', ')] : []),
     ...sections.filter((item) => closing.includes(item.title)).flatMap(section),

@@ -2,7 +2,7 @@
 import unittest
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock
-from backend.search.ranking import bm25_rank, reciprocal_rank_fusion, retrieval_queries
+from backend.search.ranking import BM25Index, reciprocal_rank_fusion, retrieval_queries
 from backend.schemas.evaluation import RequirementVerdict
 from backend.evaluation.evidence import score_requirements
 from backend.search.embedding_cache import CachedJobEmbeddings
@@ -261,7 +261,7 @@ class MatchingTests(unittest.TestCase):
     def test_bm25_preserves_exact_tools_and_rrf_has_no_duplicate_votes(self):
         # Check the expected behavior: bm25 preserves exact tools and rrf has no duplicate votes.
         self.assertEqual(
-            bm25_rank(["C# backend", "C++ robotics", "Python API"], "C++", 3), [1]
+            BM25Index(["C# backend", "C++ robotics", "Python API"]).rank("C++", 3), [1]
         )
         self.assertEqual(reciprocal_rank_fusion([[0, 0, 1], [1, 2]], 3)[0], 1)
 
@@ -539,3 +539,36 @@ class RetrievalWeightConfigTests(unittest.TestCase):
         weights = retrieval_query_weights({"work_history": data}, ["Senior Head of Data"])
         # "of" is in most entries and "senior"/"head" are seniority words; only "data" counts.
         self.assertGreater(weights[data[-1]], weights[entries[0]])
+
+
+class CrossBoardDuplicateTests(unittest.TestCase):
+    def test_same_job_on_two_boards_merges_despite_different_descriptions(self):
+        from backend.search import ingestion_log
+
+        seek = dict(
+            company="NTP Talent Pty Ltd",
+            title="Software Engineer - Applications, Integration & AI",
+            location="Newcastle, Maitland & Hunter NSW",
+            source_platform="seek",
+            url="https://au.seek.com/job/1",
+            description="Short SEEK text about the role.",
+        )
+        linkedin = seek | dict(
+            company="NTP Talent",
+            location="Newcastle, New South Wales, Australia",
+            source_platform="linkedin",
+            url="https://www.linkedin.com/jobs/view/2",
+            description="A longer LinkedIn description of the same role, formatted differently.",
+        )
+        kept = deduplicate_jobs([seek, linkedin])
+        # One job; the longer description is kept.
+        self.assertEqual([job["url"] for job in kept], [linkedin["url"]])
+        # Two links on one board stay two openings.
+        self.assertEqual(len(deduplicate_jobs([seek, seek | {"url": "https://au.seek.com/job/3"}])), 2)
+        log = ingestion_log.IngestionLog()
+        with ingestion_log.recording(log):
+            ingestion_log.record_duplicates([seek, linkedin], kept)
+        self.assertEqual(
+            log.dropped[0]["duplicate_of"]["method"],
+            "same company, title and city on another board",
+        )

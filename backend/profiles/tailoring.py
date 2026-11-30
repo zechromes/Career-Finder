@@ -1,7 +1,7 @@
 """Rewrite the candidate's own resume for one job with Claude, without adding facts.
 
-The model may select, reorder and reword what the resume already says, following the UNSW
-Employability resume guide (career profile, relevance-ordered sections, achievement
+The model may select, reorder and reword what the resume already says, following a
+professional resume guide (professional summary, relevance-ordered sections, achievement
 statements, ATS-safe format). Afterwards every skill and every figure it wrote is checked
 against the original text; anything not found is listed as unverified so the candidate can
 remove it before sending the resume.
@@ -31,8 +31,12 @@ Content:
 - contact: phone, email, LinkedIn URL and location as the resume gives them, one item each.
   Never date of birth, age, gender, photo, marital status, nationality or religion.
 - headline: the target role in a few words, built from the resume's own titles and degree.
-- profile_points: the career profile, 3 to 5 tailored summary points, each naming a skill,
-  experience or outcome and where it happened, drawn from the sections below.
+- summary: a professional summary, one paragraph of 3 to 4 sentences (at most about 80 words),
+  describing the candidate as a professional in general terms: their discipline and career stage
+  or years of experience, the industries or settings they have worked in, their core strengths
+  and the kind of results they deliver, and the direction they are taking that fits this job.
+  Never name tools, software, programming languages, frameworks, platforms or certifications here;
+  those belong in skills and the sections. No first person ("I", "my") and no Markdown.
 - sections: order by relevance to this job; within each section, most recent first. Use these
   titles: Relevant Experience, Additional Experience (other work), Relevant Projects, Education,
   Extracurricular Involvement, Volunteer Experience, Professional Development, Professional
@@ -103,7 +107,7 @@ def unverified(draft, source):
     """Skills and lines whose words or figures do not appear in the original resume."""
     words = _words(source)
     flagged = [skill for skill in draft.skills if not _words(skill) <= words]
-    lines = [*draft.profile_points, *(b for s in draft.sections for e in s.entries for b in e.bullets)]
+    lines = [draft.summary, *(b for s in draft.sections for e in s.entries for b in e.bullets)]
     for line in lines:
         figures = re.findall(r"\d[\d,.]*", line)
         if any(figure.rstrip(".,") not in source for figure in figures):
@@ -207,7 +211,7 @@ def tidy(draft, early=False):
             name=re.sub(r"\b(resume|curriculum vitae|cv)\b", "", _clean(draft.name), flags=re.I).strip(" -|,"),
             headline=_clean(draft.headline),
             contact=[item for item in map(_clean, draft.contact) if item and not _PERSONAL.search(item)],
-            profile_points=[point for point in (_clean(p).rstrip(".") for p in draft.profile_points) if point],
+            summary=_clean(draft.summary),
             skills=list(skills.values()),
             sections=sections,
             gaps=[gap for gap in map(_clean, draft.gaps) if gap],

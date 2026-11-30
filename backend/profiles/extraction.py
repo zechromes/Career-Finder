@@ -2,6 +2,7 @@
 from backend.observability import stage
 from backend.search.embedding_text import profile_embedding_text
 import os
+import re
 from pathlib import Path
 from typing import BinaryIO
 from dotenv import load_dotenv
@@ -22,15 +23,63 @@ def profile_model_id(provider):
 
 
 def profile_llm(model):
-    """One client for resume reading; reasoning models reject a temperature."""
+    """One client for resume reading. The model ID picks the provider: claude-* uses
+    Anthropic, gemini-* uses Google, anything else OpenAI. Keys come from Settings or .env."""
+    # Reasoning is off where the model allows it, else at its lowest level: it made
+    # extraction slow (most of Haiku 5.5's time) without being asked for.
+    if model.startswith("claude-"):
+        from langchain_anthropic import ChatAnthropic
+
+        if model.startswith(("claude-opus-5-5", "claude-fable", "claude-mythos")):
+            reasoning = {"model_kwargs": {"output_config": {"effort": "low"}}}  # Can't disable.
+        elif model.startswith("claude-sonnet-5-5"):
+            reasoning = {"thinking": {"type": "between_tools"}}  # Its "off"; rejects disabled.
+        else:
+            reasoning = {"thinking": {"type": "disabled"}}
+        # The SDK's default output limit is too small for a full profile.
+        return ChatAnthropic(
+            model=model, default_request_timeout=180.0, max_retries=1, max_tokens=16000, **reasoning
+        )
+    if model.startswith("gemini-"):
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        # Flash-Lite rejects a zero budget; the other Gemini models reject "minimal".
+        thinking = {"thinking_level": "minimal"} if "flash-lite" in model else {"thinking_budget": 0}
+        return ChatGoogleGenerativeAI(model=model, timeout=180.0, max_retries=1, **thinking)
     from langchain_openai import ChatOpenAI
 
-    sampling = (
-        {"temperature": 0}
-        if model.startswith(("gpt-3", "gpt-4"))
-        else {"reasoning_effort": "low"}
-    )
+    if model.startswith(("gpt-3", "gpt-4")):
+        sampling = {"temperature": 0}
+    elif re.match(r"gpt-5\.", model):
+        sampling = {"reasoning_effort": "none"}
+    elif re.match(r"gpt-5(-|$)", model):
+        sampling = {"reasoning_effort": "minimal"}  # The first GPT-5 models predate "none".
+    else:
+        sampling = {"reasoning_effort": "low"}  # gpt-6.1-sol and o-series: low is the floor.
     return ChatOpenAI(model=model, timeout=180.0, max_retries=1, **sampling)
+
+
+def structured_output(model, schema, system, text):
+    """Read `text` into `schema` with `model`; returns a validated schema instance.
+
+    Claude is offered the schema as a tool it calls itself: some Claude models
+    (Sonnet 5.5) refuse a forced tool call, and the profile schema is too complex
+    for Claude's JSON-schema output mode.
+    """
+    llm = profile_llm(model)
+    if model.startswith("claude-"):
+        message = llm.bind_tools([schema], tool_choice="auto").invoke(
+            [
+                ("system", f"{system} Respond only by calling the {schema.__name__} tool."),
+                ("human", text),
+            ]
+        )
+        if not message.tool_calls:
+            raise RuntimeError("The model answered without the structured output.")
+        return schema.model_validate(message.tool_calls[0]["args"])
+    return schema.model_validate(
+        llm.with_structured_output(schema).invoke([("system", system), ("human", text)])
+    )
 
 
 # Define the structured candidate evidence extracted from a resume.

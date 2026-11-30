@@ -1,15 +1,16 @@
 """Retrieve ranked postings and apply conservative search filters."""
 
 from backend.observability import stage
-import re
 import copy
 from typing import Optional
 from backend.evaluation.candidate_fit import (
     posting_exceeds_candidate_level,
     experience_context,
 )
+from backend.search import rerank
 from backend.search.hyde import HYDE_PREFIX
-from backend.search.ranking import reciprocal_rank_fusion
+from backend.search.query_architect import KEYWORDS_PREFIX
+from backend.search.ranking import fusion_scores, reciprocal_rank_fusion
 from backend.search.shared_index import read_scope, corpus
 
 # top_k=-1 ("Automatic"): small pools are evaluated whole, because similarity ranking missed
@@ -17,6 +18,16 @@ from backend.search.shared_index import read_scope, corpus
 AUTO_SHORTLIST = -1
 AUTO_ALL_UP_TO = 200
 AUTO_LARGE_POOL_TOP_K = 100
+
+
+def posting_key(metadata):
+    """One key per posting: its URL, else normalized title, company and location."""
+    url = (metadata.get("url") or "").strip().lower().rstrip("/")
+    if url and not url.startswith("no url"):
+        return url
+    return "|".join(
+        str(metadata.get(field, "")).strip().lower() for field in ("title", "company", "location")
+    )
 
 
 @stage("jobs.retrieve")
@@ -29,8 +40,19 @@ def retrieve_relevant_jobs(
     candidate_profile: Optional[dict] = None,
     query_weights: Optional[dict[str, float]] = None,
     dismissal_feedback: Optional[dict] = None,
+    description_years: Optional[bool] = None,
+    use_rerank: Optional[bool] = None,
+    where: Optional[dict] = None,
+    with_scores: bool = False,
+    hydrate: bool = True,
 ):
-    """Return semantically relevant jobs that also match requested locations."""
+    """Return semantically relevant jobs that also match requested locations.
+
+    description_years: also move down postings that state more years than the profile
+    records; None reads RETRIEVAL_WEIGHTS (off by default). use_rerank: None reads RERANKER.
+    where: a Chroma metadata filter; dense and BM25 search only the jobs it keeps.
+    with_scores: put each job's fused RRF score in metadata["retrieval_score"] (0 if unranked).
+    hydrate: False keeps the focused text as page_content, for a later reranker."""
     from langchain_chroma import Chroma
     from langchain_openai import OpenAIEmbeddings
 
@@ -46,24 +68,41 @@ def retrieve_relevant_jobs(
         embedding_function=embeddings,
         **settings,
     )
-    search_filter = (
-        {"filter": {"version_id": {"$in": scope["ids"]}}}
-        if scope and scope["ids"]
-        else {}
-    )
+    scoped = {"version_id": {"$in": scope["ids"]}} if scope and scope["ids"] else None
+    combined = {"$and": [scoped, where]} if scoped and where else scoped or where
+    search_filter = {"filter": combined} if combined else {}
 
     # A top_k of zero means the UI requested every relevant posting. Chroma's
     # collection count lets us retrieve the complete current search corpus.
-    collection_count = len(scope["ids"]) if scope else vector_store._collection.count()
+    # An empty scope stays empty: its where must never reach other searches' postings.
+    collection_count = (
+        len(scope["ids"]) and len(vector_store.get(where=combined, include=[])["ids"])
+        if scope and where
+        else len(scope["ids"])
+        if scope
+        else len(vector_store.get(where=where, include=[])["ids"])
+        if where
+        else vector_store._collection.count()
+    )
     if not collection_count:
         return []
-    if top_k == AUTO_SHORTLIST:
+    automatic = top_k == AUTO_SHORTLIST
+    if automatic:
         # Counted before deduplication, so a pool just over the limit may hold fewer unique jobs.
         top_k = 0 if collection_count <= AUTO_ALL_UP_TO else AUTO_LARGE_POOL_TOP_K
 
-    prioritize_level = (
-        candidate_profile is not None
-        and experience_context(resume_context, candidate_profile)[1]
+    if description_years is None:
+        from backend.search.ranking import retrieval_weights
+
+        description_years = bool(retrieval_weights()["description_years"])
+    years, early_career = (
+        experience_context(resume_context, candidate_profile)
+        if candidate_profile is not None
+        else (None, False)
+    )
+    # Titles are checked for early-career profiles; stated years for any profile with years.
+    prioritize_level = candidate_profile is not None and (
+        early_career or (description_years and years is not None)
     )
     search_k = (
         collection_count
@@ -78,8 +117,9 @@ def retrieve_relevant_jobs(
         return []
 
     # Fuse semantic and keyword rankings across the candidate’s distinct query signals.
+    score_of = {}
     if queries:
-        ids, documents, lexical = corpus(vector_store, scope)
+        ids, documents, lexical = corpus(vector_store, scope, where)
         identity = lambda doc: (doc.metadata.get("url", ""), doc.page_content)
         index_by_identity = {
             identity(doc): index for index, doc in enumerate(documents)
@@ -88,8 +128,14 @@ def retrieve_relevant_jobs(
 
         for query in query_texts:
             weight = query_weights.get(query, 1.0) if query_weights is not None else 1.0
+            # Keyword stacks are written for exact matching: BM25 only, without the marker.
+            if query.startswith(KEYWORDS_PREFIX):
+                rankings.append(lexical.rank(query.removeprefix(KEYWORDS_PREFIX), search_k))
+                weights.append(weight)
+                continue
+            # The ad marker is not posting text, so it is not embedded.
             semantic = vector_store.similarity_search(
-                query, k=search_k, **search_filter
+                query.removeprefix(HYDE_PREFIX), k=search_k, **search_filter
             )
             rankings.append(
                 [
@@ -104,9 +150,10 @@ def retrieve_relevant_jobs(
                 continue
             rankings.append(lexical.rank(query, search_k))
             weights += [weight / 2, weight / 2]
-        ranked = reciprocal_rank_fusion(
-            rankings, len(ids), weights=weights if query_weights is not None else None
-        )
+        fusion_weights = weights if query_weights is not None else None
+        ranked = reciprocal_rank_fusion(rankings, len(ids), weights=fusion_weights)
+        fused = fusion_scores(rankings, weights=fusion_weights)
+        score_of = {id(documents[index]): score for index, score in fused.items()}
 
         if top_k == 0:
             ranked_set = set(ranked)
@@ -122,16 +169,7 @@ def retrieve_relevant_jobs(
     unique_docs = []
     seen = set()
     for document in relevant_docs:
-        metadata = document.metadata
-        url = (metadata.get("url") or "").strip().lower().rstrip("/")
-        key = (
-            url
-            if url and not url.startswith("no url")
-            else "|".join(
-                str(metadata.get(field, "")).strip().lower()
-                for field in ("title", "company", "location")
-            )
-        )
+        key = posting_key(document.metadata)
         if key not in seen:
             seen.add(key)
             unique_docs.append(document)
@@ -143,107 +181,61 @@ def retrieve_relevant_jobs(
             if _location_matches(document.metadata.get("location", ""), locations)
         ]
         relevant_docs = filtered_docs
+    # Before dismissal and seniority ordering and the shortlist cut, so they still apply.
+    if rerank.enabled() if use_rerank is None else use_rerank:
+        try:
+            relevant_docs = rerank.rerank(
+                resume_context, relevant_docs, lambda doc: doc.page_content
+            )
+        except Exception as exc:
+            # shortcut: only logged, not shown in the run; surface it if it fails often.
+            print(f"Cross-encoder rerank skipped; keeping the hybrid order: {exc}")
     if dismissal_feedback:
         from backend.search.preferences import prioritize_preferences
 
         relevant_docs = prioritize_preferences(relevant_docs, dismissal_feedback)
     if prioritize_level:
-        # Stable partition keeps relevance order within each group. Advanced titles
-        # move down only with stated excess years or an executive title; they
-        # remain available when the shortlist has room, including top_k=0.
-        relevant_docs.sort(
-            key=lambda doc: posting_exceeds_candidate_level(
+
+        def above_level(doc):
+            return posting_exceeds_candidate_level(
                 doc.metadata.get("title", ""),
                 doc.metadata.get("original_content")
                 or doc.metadata.get("job_description")
                 or doc.page_content,
                 resume_context,
                 candidate_profile,
+                description_years,
             )
-        )
+
+        # Stable partition keeps relevance order within each group. Advanced titles
+        # move down only with stated excess years or an executive title; they
+        # remain available when the shortlist has room, including top_k=0.
+        if automatic and top_k:
+            # Automatic's cut is an evaluation budget, not the user's choice: reorder inside
+            # it, so a job ranked within the budget is never pushed out of evaluation.
+            relevant_docs = sorted(relevant_docs[:top_k], key=above_level) + sorted(
+                relevant_docs[top_k:], key=above_level
+            )
+        else:
+            relevant_docs.sort(key=above_level)
     # Apply the requested evaluation budget after deduplication and level prioritization.
     if top_k:
         relevant_docs = relevant_docs[:top_k]
     # Retrieval uses focused vectors; evaluation receives the unabridged posting.
+    from backend.search.collection import posting_text
+
+    scores = [score_of.get(id(document), 0.0) for document in relevant_docs]
     relevant_docs = copy.deepcopy(relevant_docs)
-    for document in relevant_docs:
-        if document.metadata.get("original_content"):
-            document.page_content = document.metadata["original_content"]
+    for document, score in zip(relevant_docs, scores):
+        if with_scores:
+            document.metadata["retrieval_score"] = score
+        full = posting_text(document.metadata) if hydrate else ""
+        if full:
+            document.page_content = full
     print(
         f"Retrieved {len(relevant_docs)} semantically relevant jobs from the database."
     )
     return relevant_docs
-
-
-@stage("jobs.screen_experience")
-def screen_jobs_for_experience(
-    profile: dict, jobs: list[dict]
-) -> tuple[list[dict], list[dict]]:
-    """Remove only obvious experience mismatches before expensive processing.
-
-    Domain changes are deliberately retained for Claude review. This gate is
-    conservative and focuses on explicit seniority and years-of-experience
-    signals in the job title/description.
-    """
-    years = max(0, int(profile.get("years_of_experience") or 0))
-    profile_terms = {
-        token
-        for value in [
-            *(profile.get("preferred_domains") or []),
-            *(profile.get("tech_skills") or []),
-        ]
-        for token in re.findall(r"[a-z0-9]+", str(value).lower())
-    }
-    executive_terms = {"principal", "director", "head", "chief", "vp", "vice president"}
-    advanced_terms = {"senior", "sr", "lead", "staff", "manager"}
-    accepted = []
-    excluded = []
-
-    for job in jobs:
-        title = str(job.get("title", ""))
-        description = str(job.get("description", ""))
-        role_text = f"{title} {description}".lower()
-        title_tokens = set(re.findall(r"[a-z0-9]+", title.lower()))
-        reason = ""
-
-        # Do not treat a different domain as a hard failure: a user may be
-        # intentionally changing careers. Profile terms provide context to
-        # semantic matching and Claude, but never cause a pre-screen reject.
-        is_domain_pivot = not title_tokens.intersection(profile_terms)
-        required_years = [
-            int(value) for value in re.findall(r"(\d+)\s*\+?\s*years?", role_text)
-        ]
-        if required_years and max(required_years) > years + 2:
-            reason = "required experience exceeds profile"
-        elif (
-            any(term in title_tokens for term in executive_terms)
-            or "vice president" in title.lower()
-        ) and years < 7:
-            reason = "seniority mismatch"
-        elif any(term in title_tokens for term in advanced_terms) and years < 3:
-            reason = "seniority mismatch"
-
-        if reason:
-            excluded.append(
-                {
-                    "title": job.get("title", "Unknown Title"),
-                    "company": job.get("company", "Unknown Company"),
-                    "reason": reason,
-                }
-            )
-        else:
-            # Preserve a lightweight signal for the evaluator and future
-            # reporting without excluding a possible career transition.
-            accepted.append(
-                {
-                    **job,
-                    "pre_screen_note": (
-                        "possible career pivot" if is_domain_pivot else ""
-                    ),
-                }
-            )
-
-    return accepted, excluded
 
 
 def _location_matches(job_location: str, requested_locations: list[str]) -> bool:

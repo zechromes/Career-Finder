@@ -141,23 +141,6 @@ const labels = {
 
 <!-- Component presentation and interaction styling. -->
 <style scoped>
-.progress-indeterminate {
-  animation: search-progress 1.6s ease-in-out infinite alternate;
-}
-@keyframes search-progress {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(185%);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .progress-indeterminate {
-    animation: none;
-  }
-}
-
 .journey {
   display: grid;
   grid-template-columns: repeat(4, minmax(14rem, 1fr));

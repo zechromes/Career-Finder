@@ -1,6 +1,7 @@
 """Web contract, lifecycle and OCR regression tests; no external API calls."""
 
 from backend.profiles import upload as profiles_upload
+from backend.profiles import structured_upload
 from backend.search import service as search_service
 from backend.search import retrieval
 from backend.search import collection
@@ -53,9 +54,9 @@ class WebContractTests(unittest.TestCase):
         runs.RATE_WINDOWS.clear()
         self.client = TestClient(api.app)
         validator = patch.object(
-            profiles_upload,
-            "classify_and_extract_resume",
-            return_value=resume_schema.ResumeProfile(name="Example"),
+            structured_upload,
+            "extract",
+            return_value=(resume_schema.ResumeProfile(name="Example"), {}, "model"),
         )
         self.validator = validator.start()
         self.addCleanup(validator.stop)
@@ -343,7 +344,7 @@ class WebContractTests(unittest.TestCase):
             self.assertEqual(list(runs.RUNS_DIR.iterdir()), [])
             self.assertFalse(runs.RUNS)
             events.append("validate")
-            return resume_schema.ResumeProfile(name="Example")
+            return resume_schema.ResumeProfile(name="Example"), {}, "model"
 
         def allocate():
             self.assertEqual(events, ["read", "validate"])

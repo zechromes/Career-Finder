@@ -11,7 +11,7 @@
           "Playground"
         ],
         "summary": "Upload Stage",
-        "description": "Read a PDF into a profile exactly as an upload does, then check it. One live model call.",
+        "description": "Read a PDF into a profile as an upload does (or with the fast or structured pipeline), then check it.",
         "operationId": "upload_stage_api_playground_upload_post",
         "requestBody": {
           "content": {
@@ -40,6 +40,70 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playground/upload-benchmark": {
+      "post": {
+        "tags": [
+          "Playground"
+        ],
+        "summary": "Upload Benchmark Stage",
+        "description": "Run the current single call and the fast path per section model on one resume.\n\nshortcut: runs sequentially inside the request (minutes for several models); move to a\nbackground job if it needs a cancel or more resumes at once.",
+        "operationId": "upload_benchmark_stage_api_playground_upload_benchmark_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_benchmark_stage_api_playground_upload_benchmark_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadBenchmark"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playground/ingestion/progress": {
+      "get": {
+        "tags": [
+          "Playground"
+        ],
+        "summary": "Ingestion Progress",
+        "description": "Status of the ingestion in flight, polled while its POST is still running.",
+        "operationId": "ingestion_progress_api_playground_ingestion_progress_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestionProgress"
                 }
               }
             }
@@ -89,13 +153,97 @@
         }
       }
     },
+    "/api/playground/pre-filter": {
+      "post": {
+        "tags": [
+          "Playground"
+        ],
+        "summary": "Pre Filter Stage",
+        "description": "Normalize the user's side, build the hard Chroma `where`, and preview it per job; no model call.",
+        "operationId": "pre_filter_stage_api_playground_pre_filter_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreFilterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreFilterPlayground"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playground/queries": {
+      "post": {
+        "tags": [
+          "Playground"
+        ],
+        "summary": "Query Stage",
+        "description": "Build the retrieval queries and weights only; the query architect makes one live (cached) model call.",
+        "operationId": "query_stage_api_playground_queries_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryPlayground"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/playground/retrieval": {
       "post": {
         "tags": [
           "Playground"
         ],
         "summary": "Retrieval Stage",
-        "description": "Rank given jobs against a profile as a real search does, in a throwaway index.\n\nLive OpenAI embedding calls; vectors come from the shared embedding cache when present.",
+        "description": "Rank every given job by hybrid search alone, in a throwaway index; no rerank, no seniority.\n\nLive OpenAI embedding calls; vectors come from the shared embedding cache when present.",
         "operationId": "retrieval_stage_api_playground_retrieval_post",
         "requestBody": {
           "content": {
@@ -114,6 +262,90 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RetrievalPlayground"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playground/post-retrieval": {
+      "post": {
+        "tags": [
+          "Playground"
+        ],
+        "summary": "Post Retrieval Stage",
+        "description": "Run the six-step funnel on Retrieval's ranked list; no search is repeated.\n\nEach job's indexed metadata (seniority_level, min_years_exp, focused text) is rebuilt with\nvector_record, the function a search indexes with. The cross-encoder runs locally.",
+        "operationId": "post_retrieval_stage_api_playground_post_retrieval_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostRetrievalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostRetrievalPlayground"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playground/generation": {
+      "post": {
+        "tags": [
+          "Playground"
+        ],
+        "summary": "Generation Stage",
+        "description": "Assess Post-Retrieval's shortlist with each chosen model, side by side; nothing is cached.\n\nLive calls: one shared requirement extraction per posting (OpenAI), then one assessment per\njob per model. Ollama runs locally. A model that fails is reported per job, never as a verdict.",
+        "operationId": "generation_stage_api_playground_generation_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationPlayground"
                 }
               }
             }
@@ -531,6 +763,55 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TailoredResume"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/searches/{run_id}/cover-letter": {
+      "post": {
+        "summary": "Create Cover Letter",
+        "operationId": "create_cover_letter_api_searches__run_id__cover_letter_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TailoredResumeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoverLetter"
                 }
               }
             }
@@ -1103,7 +1384,9 @@
               "enum": [
                 "openai",
                 "anthropic",
-                "google"
+                "google",
+                "serpapi",
+                "adzuna"
               ],
               "type": "string",
               "title": "Provider"
@@ -1159,7 +1442,9 @@
               "enum": [
                 "openai",
                 "anthropic",
-                "google"
+                "google",
+                "serpapi",
+                "adzuna"
               ],
               "type": "string",
               "title": "Provider"
@@ -1177,6 +1462,100 @@
                     "$ref": "#/components/schemas/ApiKeyStatus"
                   },
                   "title": "Response Remove Api Key Api Settings Keys  Provider  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/cache": {
+      "get": {
+        "summary": "Get Caches",
+        "operationId": "get_caches_api_settings_cache_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CacheStatus"
+                  },
+                  "type": "array",
+                  "title": "Response Get Caches Api Settings Cache Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Clear All Caches",
+        "operationId": "clear_all_caches_api_settings_cache_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CacheStatus"
+                  },
+                  "type": "array",
+                  "title": "Response Clear All Caches Api Settings Cache Delete"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/cache/{name}": {
+      "delete": {
+        "summary": "Clear Cache",
+        "operationId": "clear_cache_api_settings_cache__name__delete",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "job_collections",
+                "job_descriptions",
+                "linkedin_descriptions",
+                "job_embeddings",
+                "job_index",
+                "job_requirements",
+                "hyde_queries"
+              ],
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CacheStatus"
+                  },
+                  "title": "Response Clear Cache Api Settings Cache  Name  Delete"
                 }
               }
             }
@@ -1230,22 +1609,6 @@
       "get": {
         "summary": "Spa Route",
         "operationId": "spa_route_eval_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
-    "/eval/datasets/{dataset_id}": {
-      "get": {
-        "summary": "Spa Route",
-        "operationId": "spa_route_eval_datasets__dataset_id__get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1331,6 +1694,12 @@
             "type": "string",
             "maxLength": 500,
             "title": "Api Key"
+          },
+          "app_id": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "App Id",
+            "default": ""
           }
         },
         "additionalProperties": false,
@@ -1365,6 +1734,10 @@
             ],
             "title": "Source"
           },
+          "needs_app_id": {
+            "type": "boolean",
+            "title": "Needs App Id"
+          },
           "hint": {
             "type": "string",
             "title": "Hint"
@@ -1375,9 +1748,136 @@
           "provider",
           "label",
           "source",
+          "needs_app_id",
           "hint"
         ],
         "title": "ApiKeyStatus"
+      },
+      "BenchmarkConfig": {
+        "properties": {
+          "config": {
+            "type": "string",
+            "title": "Config"
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "success_rate": {
+            "type": "number",
+            "title": "Success Rate"
+          },
+          "fell_back": {
+            "type": "integer",
+            "title": "Fell Back"
+          },
+          "median_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Seconds"
+          },
+          "p90_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P90 Seconds"
+          },
+          "max_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Seconds"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Metrics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "config",
+          "runs",
+          "success_rate",
+          "fell_back",
+          "median_seconds",
+          "p90_seconds",
+          "max_seconds",
+          "metrics"
+        ],
+        "title": "BenchmarkConfig"
+      },
+      "BenchmarkRun": {
+        "properties": {
+          "config": {
+            "type": "string",
+            "title": "Config"
+          },
+          "repeat": {
+            "type": "integer",
+            "title": "Repeat"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "latency": {
+            "$ref": "#/components/schemas/Latency"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Metrics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "config",
+          "repeat",
+          "ok",
+          "note",
+          "latency",
+          "metrics"
+        ],
+        "title": "BenchmarkRun"
       },
       "Body_start_job_search": {
         "properties": {
@@ -1427,6 +1927,42 @@
         ],
         "title": "Body_start_job_search"
       },
+      "Body_upload_benchmark_stage_api_playground_upload_benchmark_post": {
+        "properties": {
+          "resume": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Resume"
+          },
+          "section_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Section Models"
+          },
+          "repeats": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Repeats",
+            "default": 3
+          },
+          "labels": {
+            "type": "string",
+            "title": "Labels",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "resume",
+          "section_models"
+        ],
+        "title": "Body_upload_benchmark_stage_api_playground_upload_benchmark_post"
+      },
       "Body_upload_resume": {
         "properties": {
           "resume": {
@@ -1454,6 +1990,28 @@
             "type": "string",
             "contentMediaType": "application/octet-stream",
             "title": "Resume"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "pipeline": {
+            "type": "string",
+            "enum": [
+              "current",
+              "fast",
+              "structured"
+            ],
+            "title": "Pipeline",
+            "default": "current"
           }
         },
         "type": "object",
@@ -1461,6 +2019,105 @@
           "resume"
         ],
         "title": "Body_upload_stage_api_playground_upload_post"
+      },
+      "CacheStatus": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "files": {
+            "type": "integer",
+            "title": "Files"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "files",
+          "bytes"
+        ],
+        "title": "CacheStatus"
+      },
+      "CoverLetter": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "contact": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Contact"
+          },
+          "recipient": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recipient"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject",
+            "default": ""
+          },
+          "greeting": {
+            "type": "string",
+            "title": "Greeting",
+            "default": ""
+          },
+          "paragraphs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Paragraphs"
+          },
+          "sign_off": {
+            "type": "string",
+            "title": "Sign Off",
+            "default": ""
+          },
+          "unverified": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unverified"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "generated_at": {
+            "type": "number",
+            "title": "Generated At",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "CoverLetter"
       },
       "DismissalInput": {
         "properties": {
@@ -1710,6 +2367,12 @@
             "description": "What kind of experience the entry is. Paid employment is 'job'; personal, academic or employer-unspecified projects are 'project'.",
             "default": "other"
           },
+          "start": {
+            "type": "string",
+            "title": "Start",
+            "description": "When the entry started as YYYY-MM, or empty if the entry gives no start date.",
+            "default": ""
+          },
           "end": {
             "type": "string",
             "title": "End",
@@ -1803,6 +2466,162 @@
         ],
         "title": "FindMoreRequest"
       },
+      "GenerationJob": {
+        "properties": {
+          "rank": {
+            "type": "integer",
+            "title": "Rank"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "company": {
+            "type": "string",
+            "title": "Company"
+          },
+          "location": {
+            "type": "string",
+            "title": "Location"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "assessments": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModelAssessment"
+            },
+            "type": "object",
+            "title": "Assessments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rank",
+          "title",
+          "company",
+          "location",
+          "url",
+          "assessments"
+        ],
+        "title": "GenerationJob"
+      },
+      "GenerationModel": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "gemini",
+              "claude",
+              "gpt",
+              "ollama"
+            ],
+            "title": "Provider"
+          },
+          "model_id": {
+            "type": "string",
+            "title": "Model Id"
+          },
+          "seconds": {
+            "type": "number",
+            "title": "Seconds"
+          },
+          "evaluated": {
+            "type": "integer",
+            "title": "Evaluated"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "model_id",
+          "seconds",
+          "evaluated",
+          "failed"
+        ],
+        "title": "GenerationModel"
+      },
+      "GenerationPlayground": {
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/GenerationModel"
+            },
+            "type": "array",
+            "title": "Models"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/GenerationJob"
+            },
+            "type": "array",
+            "title": "Jobs"
+          },
+          "latency": {
+            "$ref": "#/components/schemas/Latency"
+          }
+        },
+        "type": "object",
+        "required": [
+          "models",
+          "jobs",
+          "latency"
+        ],
+        "title": "GenerationPlayground"
+      },
+      "GenerationRequest": {
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/ResumeProfile"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/PlaygroundJob"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Jobs"
+          },
+          "shortlist": {
+            "items": {
+              "$ref": "#/components/schemas/RankedJob"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Shortlist"
+          },
+          "providers": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "gemini",
+                "claude",
+                "gpt",
+                "ollama"
+              ]
+            },
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Providers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile",
+          "jobs",
+          "shortlist",
+          "providers"
+        ],
+        "title": "GenerationRequest"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1850,12 +2669,22 @@
             "type": "array",
             "title": "Jobs"
           },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/VectorRecord"
+            },
+            "type": "array",
+            "title": "Records"
+          },
           "dropped": {
             "items": {
               "$ref": "#/components/schemas/DroppedJob"
             },
             "type": "array",
             "title": "Dropped"
+          },
+          "latency": {
+            "$ref": "#/components/schemas/Latency"
           }
         },
         "type": "object",
@@ -1865,9 +2694,34 @@
           "collected",
           "counts",
           "jobs",
-          "dropped"
+          "records",
+          "dropped",
+          "latency"
         ],
         "title": "IngestionPlayground"
+      },
+      "IngestionProgress": {
+        "properties": {
+          "running": {
+            "type": "boolean",
+            "title": "Running"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "jobs": {
+            "type": "integer",
+            "title": "Jobs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "running",
+          "status",
+          "jobs"
+        ],
+        "title": "IngestionProgress"
       },
       "JobActionUpdate": {
         "properties": {
@@ -1951,6 +2805,16 @@
               }
             ]
           },
+          "cover_letter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CoverLetter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "completed_models": {
             "type": "integer",
             "title": "Completed Models",
@@ -1975,7 +2839,7 @@
           "provisional_score": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -2049,7 +2913,7 @@
           "score": {
             "anyOf": [
               {
-                "type": "integer",
+                "type": "number",
                 "maximum": 100.0,
                 "minimum": 0.0
               },
@@ -2208,6 +3072,78 @@
         ],
         "title": "JobResult"
       },
+      "Latency": {
+        "properties": {
+          "total_seconds": {
+            "type": "number",
+            "title": "Total Seconds"
+          },
+          "phases": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseTiming"
+            },
+            "type": "array",
+            "title": "Phases"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_seconds",
+          "phases"
+        ],
+        "title": "Latency",
+        "description": "Wall time of the whole stage and of each named step inside it. Steps can nest\nor run concurrently, so they don't add up to the total."
+      },
+      "ModelAssessment": {
+        "properties": {
+          "fit_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "strong_match",
+                  "review",
+                  "not_suitable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit Category"
+          },
+          "rationale": {
+            "type": "string",
+            "title": "Rationale",
+            "default": ""
+          },
+          "mismatch_reason": {
+            "type": "string",
+            "title": "Mismatch Reason",
+            "default": ""
+          },
+          "experience_alignment": {
+            "type": "string",
+            "title": "Experience Alignment",
+            "default": ""
+          },
+          "missing_skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Skills"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ModelAssessment",
+        "description": "One model's verdict on one job; error is set instead when the model failed."
+      },
       "ModelEvaluation": {
         "properties": {
           "provider": {
@@ -2357,6 +3293,47 @@
         ],
         "title": "ModelOption"
       },
+      "PhaseTiming": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "calls": {
+            "type": "integer",
+            "title": "Calls"
+          },
+          "seconds": {
+            "type": "number",
+            "title": "Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "calls",
+          "seconds"
+        ],
+        "title": "PhaseTiming"
+      },
+      "Place": {
+        "properties": {
+          "city": {
+            "type": "string",
+            "title": "City"
+          },
+          "country": {
+            "type": "string",
+            "title": "Country"
+          }
+        },
+        "type": "object",
+        "required": [
+          "city",
+          "country"
+        ],
+        "title": "Place"
+      },
       "PlaygroundJob": {
         "properties": {
           "title": {
@@ -2404,6 +3381,402 @@
           "description_chars"
         ],
         "title": "PlaygroundJob"
+      },
+      "PostRankedJob": {
+        "properties": {
+          "rank": {
+            "type": "integer",
+            "title": "Rank"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "company": {
+            "type": "string",
+            "title": "Company"
+          },
+          "location": {
+            "type": "string",
+            "title": "Location"
+          },
+          "board": {
+            "type": "string",
+            "title": "Board"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Score"
+          },
+          "retrieval_rank": {
+            "type": "integer",
+            "title": "Retrieval Rank"
+          },
+          "final_rank": {
+            "type": "integer",
+            "title": "Final Rank"
+          },
+          "rank_delta": {
+            "type": "integer",
+            "title": "Rank Delta"
+          },
+          "seniority_level": {
+            "type": "string",
+            "title": "Seniority Level"
+          },
+          "min_years_exp": {
+            "type": "integer",
+            "title": "Min Years Exp"
+          },
+          "rerank_score": {
+            "type": "number",
+            "title": "Rerank Score"
+          },
+          "level_multiplier": {
+            "type": "number",
+            "title": "Level Multiplier",
+            "default": 1.0
+          },
+          "years_multiplier": {
+            "type": "number",
+            "title": "Years Multiplier",
+            "default": 1.0
+          },
+          "seniority_multiplier": {
+            "type": "number",
+            "title": "Seniority Multiplier"
+          },
+          "years_sentences": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Years Sentences",
+            "default": []
+          },
+          "skill_matches": {
+            "items": {
+              "$ref": "#/components/schemas/SkillMatch"
+            },
+            "type": "array",
+            "title": "Skill Matches",
+            "default": []
+          },
+          "skill_adjustment": {
+            "type": "number",
+            "title": "Skill Adjustment",
+            "default": 0.0
+          },
+          "final_score": {
+            "type": "number",
+            "title": "Final Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rank",
+          "title",
+          "company",
+          "location",
+          "board",
+          "url",
+          "score",
+          "retrieval_rank",
+          "final_rank",
+          "rank_delta",
+          "seniority_level",
+          "min_years_exp",
+          "rerank_score",
+          "seniority_multiplier",
+          "final_score"
+        ],
+        "title": "PostRankedJob",
+        "description": "rank is the final rank; score is still the Retrieval RRF score."
+      },
+      "PostRetrievalPlayground": {
+        "properties": {
+          "ranked": {
+            "items": {
+              "$ref": "#/components/schemas/PostRankedJob"
+            },
+            "type": "array",
+            "title": "Ranked"
+          },
+          "reranked": {
+            "type": "boolean",
+            "title": "Reranked"
+          },
+          "pool_size": {
+            "type": "integer",
+            "title": "Pool Size"
+          },
+          "total_jobs": {
+            "type": "integer",
+            "title": "Total Jobs"
+          },
+          "unique_jobs": {
+            "type": "integer",
+            "title": "Unique Jobs",
+            "default": 0
+          },
+          "skill_years_jobs": {
+            "type": "integer",
+            "title": "Skill Years Jobs",
+            "default": 0
+          },
+          "latency": {
+            "$ref": "#/components/schemas/Latency"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ranked",
+          "reranked",
+          "pool_size",
+          "total_jobs",
+          "latency"
+        ],
+        "title": "PostRetrievalPlayground"
+      },
+      "PostRetrievalRequest": {
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/ResumeProfile"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/PlaygroundJob"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Jobs"
+          },
+          "ranked": {
+            "items": {
+              "$ref": "#/components/schemas/RankedJob"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Ranked"
+          },
+          "career_level": {
+            "type": "string",
+            "enum": [
+              "graduate",
+              "entry",
+              "junior",
+              "mid",
+              "senior",
+              "unknown"
+            ],
+            "title": "Career Level",
+            "default": "unknown"
+          },
+          "relevant_years_experience": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 80.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relevant Years Experience"
+          },
+          "rerank": {
+            "type": "boolean",
+            "title": "Rerank",
+            "default": true
+          },
+          "rerank_pool_size": {
+            "type": "integer",
+            "enum": [
+              50,
+              100,
+              150,
+              0
+            ],
+            "title": "Rerank Pool Size",
+            "default": 100
+          },
+          "seniority_penalty": {
+            "type": "boolean",
+            "title": "Seniority Penalty",
+            "default": true
+          },
+          "years_rule": {
+            "type": "string",
+            "enum": [
+              "skill_score",
+              "skill_penalty"
+            ],
+            "title": "Years Rule",
+            "default": "skill_score"
+          },
+          "top_k": {
+            "type": "integer",
+            "enum": [
+              15,
+              50,
+              100,
+              0
+            ],
+            "title": "Top K",
+            "default": 15
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile",
+          "jobs",
+          "ranked"
+        ],
+        "title": "PostRetrievalRequest"
+      },
+      "PreFilterPlayground": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/UserMetadata"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Where"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/PreFilterResult"
+            },
+            "type": "array",
+            "title": "Results"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user",
+          "where",
+          "results"
+        ],
+        "title": "PreFilterPlayground"
+      },
+      "PreFilterRequest": {
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResumeProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "locations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Locations"
+          },
+          "work_type": {
+            "type": "string",
+            "enum": [
+              "any",
+              "remote",
+              "hybrid",
+              "on-site"
+            ],
+            "title": "Work Type",
+            "default": "any"
+          },
+          "posted_days_old": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              7,
+              30
+            ],
+            "title": "Posted Days Old",
+            "default": 7
+          },
+          "records": {
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Records"
+          }
+        },
+        "type": "object",
+        "required": [
+          "records"
+        ],
+        "title": "PreFilterRequest"
+      },
+      "PreFilterResult": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "kept": {
+            "type": "boolean",
+            "title": "Kept"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index",
+          "kept",
+          "reasons"
+        ],
+        "title": "PreFilterResult"
       },
       "Preferences": {
         "properties": {
@@ -2523,6 +3896,48 @@
         ],
         "title": "ProfileConfirmation"
       },
+      "QueryPlayground": {
+        "properties": {
+          "queries": {
+            "items": {
+              "$ref": "#/components/schemas/RetrievalQuery"
+            },
+            "type": "array",
+            "title": "Queries"
+          },
+          "latency": {
+            "$ref": "#/components/schemas/Latency"
+          }
+        },
+        "type": "object",
+        "required": [
+          "queries",
+          "latency"
+        ],
+        "title": "QueryPlayground"
+      },
+      "QueryRequest": {
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/ResumeProfile"
+          },
+          "queries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Queries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile",
+          "queries"
+        ],
+        "title": "QueryRequest"
+      },
       "RankedJob": {
         "properties": {
           "rank": {
@@ -2549,9 +3964,10 @@
             "type": "string",
             "title": "Url"
           },
-          "above_level": {
-            "type": "boolean",
-            "title": "Above Level"
+          "score": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Score"
           }
         },
         "type": "object",
@@ -2562,7 +3978,7 @@
           "location",
           "board",
           "url",
-          "above_level"
+          "score"
         ],
         "title": "RankedJob"
       },
@@ -2630,7 +4046,7 @@
             },
             "type": "array",
             "title": "Keyword Queries",
-            "description": "One or two lines of 6-12 space-separated terms from tech_skills for exact matching against job ads, most important first, for example 'Python FastAPI React PostgreSQL Docker'. Use names employers list; no soft skills, no terms the resume does not support."
+            "description": "Two or three lines for exact matching against job ads, each for ONE distinct target role track from preferred_domains (for example AI/LLM engineering, full-stack development, or ML/computer vision). Each line is 5 or 6 space-separated, high-signal technical terms that realistically appear together in a single job posting, most important first, for example 'Python FastAPI PostgreSQL Docker AWS'. Never mix unrelated stacks in one line (no frontend frameworks such as Vue or ReactJS with deep learning or computer vision libraries such as PyTorch or OpenCV). Use only skills entry_evidence shows were used; leave out skills listed only once in a skills section. Use names employers list; no soft skills."
           },
           "soft_skills": {
             "items": {
@@ -2659,7 +4075,20 @@
               }
             ],
             "title": "Years Of Experience",
-            "description": "Completed years of paid professional employment, excluding degree duration, coursework and personal/academic projects. Avoid double-counting overlapping dates. Do not round internships up to full years."
+            "description": "Whole years, rounded down, of full-time, paid commercial work directly relevant to the candidate's preferred_domains (target technical roles). Exclude university coursework, academic theses, personal projects, hackathons, unpaid internships and internships shorter than 6 months. Exclude non-technical roles (for example HR, retail or general admin) even if they included minor or occasional coding. Count overlapping dates once. Return 0 or 1 for recent graduates and entry-level candidates whose technical experience comes mainly from internships, projects or education."
+          },
+          "total_years_experience": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Years Experience",
+            "description": "Whole years, rounded to the nearest year, of all paid work across every field, including non-technical roles and internships. Count overlapping dates once."
           },
           "career_level": {
             "type": "string",
@@ -2753,13 +4182,17 @@
           "total_jobs": {
             "type": "integer",
             "title": "Total Jobs"
+          },
+          "latency": {
+            "$ref": "#/components/schemas/Latency"
           }
         },
         "type": "object",
         "required": [
           "queries",
           "ranked",
-          "total_jobs"
+          "total_jobs",
+          "latency"
         ],
         "title": "RetrievalPlayground"
       },
@@ -2767,10 +4200,14 @@
         "properties": {
           "text": {
             "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
             "title": "Text"
           },
           "weight": {
             "type": "number",
+            "maximum": 1000.0,
+            "exclusiveMinimum": 0.0,
             "title": "Weight"
           }
         },
@@ -2804,37 +4241,33 @@
             "minItems": 1,
             "title": "Jobs"
           },
-          "top_k": {
-            "type": "integer",
-            "enum": [
-              -1,
-              0,
-              15,
-              50,
-              100
+          "search_queries": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RetrievalQuery"
+                },
+                "type": "array",
+                "maxItems": 50,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Top K",
-            "default": -1
+            "title": "Search Queries"
           },
-          "seniority": {
-            "type": "string",
-            "enum": [
-              "auto",
-              "any"
+          "where": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Seniority",
-            "default": "auto"
-          },
-          "query_builder": {
-            "type": "string",
-            "enum": [
-              "evidence",
-              "skills",
-              "legacy",
-              "hyde"
-            ],
-            "title": "Query Builder",
-            "default": "hyde"
+            "title": "Where"
           }
         },
         "type": "object",
@@ -3270,6 +4703,46 @@
         ],
         "title": "SkillGroup"
       },
+      "SkillMatch": {
+        "properties": {
+          "skill": {
+            "type": "string",
+            "title": "Skill"
+          },
+          "required": {
+            "type": "integer",
+            "title": "Required"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "dated",
+              "undated",
+              "listed",
+              "none"
+            ],
+            "title": "Kind"
+          },
+          "years": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Years"
+          }
+        },
+        "type": "object",
+        "required": [
+          "skill",
+          "required",
+          "kind"
+        ],
+        "title": "SkillMatch"
+      },
       "TailoredEntry": {
         "properties": {
           "heading": {
@@ -3324,12 +4797,10 @@
             "type": "array",
             "title": "Contact"
           },
-          "profile_points": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Profile Points"
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "default": ""
           },
           "skills": {
             "items": {
@@ -3352,10 +4823,12 @@
             "type": "array",
             "title": "Gaps"
           },
-          "summary": {
-            "type": "string",
-            "title": "Summary",
-            "default": ""
+          "profile_points": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Profile Points"
           },
           "unverified": {
             "items": {
@@ -3436,6 +4909,35 @@
         ],
         "title": "UnsupportedEntry"
       },
+      "UploadBenchmark": {
+        "properties": {
+          "labelled": {
+            "type": "boolean",
+            "title": "Labelled"
+          },
+          "configs": {
+            "items": {
+              "$ref": "#/components/schemas/BenchmarkConfig"
+            },
+            "type": "array",
+            "title": "Configs"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/BenchmarkRun"
+            },
+            "type": "array",
+            "title": "Runs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "labelled",
+          "configs",
+          "runs"
+        ],
+        "title": "UploadBenchmark"
+      },
       "UploadCheck": {
         "properties": {
           "source_text_available": {
@@ -3498,14 +5000,86 @@
           },
           "check": {
             "$ref": "#/components/schemas/UploadCheck"
+          },
+          "latency": {
+            "$ref": "#/components/schemas/Latency"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "structured": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structured"
           }
         },
         "type": "object",
         "required": [
           "profile",
-          "check"
+          "check",
+          "latency",
+          "model"
         ],
         "title": "UploadPlayground"
+      },
+      "UserMetadata": {
+        "properties": {
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/Place"
+            },
+            "type": "array",
+            "title": "Places"
+          },
+          "work_arrangement": {
+            "type": "string",
+            "title": "Work Arrangement"
+          },
+          "posted_after_ts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted After Ts"
+          },
+          "years_exp": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Years Exp"
+          },
+          "target_seniority": {
+            "type": "string",
+            "title": "Target Seniority"
+          }
+        },
+        "type": "object",
+        "required": [
+          "places",
+          "work_arrangement",
+          "posted_after_ts",
+          "years_exp",
+          "target_seniority"
+        ],
+        "title": "UserMetadata",
+        "description": "The user's side, normalized with the rules ingestion applies to jobs."
       },
       "ValidationError": {
         "properties": {
@@ -3546,6 +5120,48 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VectorRecord": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "tokens": {
+            "type": "integer",
+            "title": "Tokens"
+          },
+          "metadata": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Metadata"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "tokens",
+          "metadata"
+        ],
+        "title": "VectorRecord"
       },
       "VerifiedRequirement": {
         "properties": {

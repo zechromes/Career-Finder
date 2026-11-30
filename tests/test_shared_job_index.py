@@ -119,6 +119,24 @@ class SharedIndexTests(unittest.TestCase):
         cached = next(iter(_CORPORA.values()))[1][0]
         self.assertEqual(cached.page_content, "Python APIs")
 
+    def test_where_narrows_the_search_scope_without_reaching_other_searches(self):
+        sydney = self.doc()
+        sydney.metadata["city"] = "sydney"
+        melbourne = self.doc("https://example.test/b", "Python SQL")
+        melbourne.metadata["city"] = "melbourne"
+        other = self.doc("https://example.test/c", "Python")
+        other.metadata["city"] = "sydney"
+        publish([sydney, melbourne], self.root / "one", self.embeddings)
+        publish([other], self.root / "two", self.embeddings)
+        found = retrieve_relevant_jobs(
+            "Python", str(self.root / "one"), queries=["Python"], top_k=0,
+            where={"city": "sydney"}, with_scores=True, hydrate=False,
+        )
+        self.assertEqual([doc.metadata["url"] for doc in found], ["https://example.test/a"])
+        # Focused text kept for the reranker; the score rides along.
+        self.assertEqual(found[0].page_content, "Python APIs")
+        self.assertGreater(found[0].metadata["retrieval_score"], 0)
+
     def test_dismissal_preferences_apply_before_shortlist_without_mutating_shared_index(
         self,
     ):

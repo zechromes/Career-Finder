@@ -60,7 +60,6 @@ def build_router(handlers):
     #   view from the URL.
     # - Output: HTTP 200. HTML frontend entry file; HTTP 503 with a JSON message if the frontend
     #   is not built.
-    @router.get("/eval/datasets/{dataset_id}")
     @router.get("/eval")
     @router.get("/privacy")
     async def spa_route():
