@@ -14,7 +14,7 @@ import chromadb
 from langchain_core.documents import Document
 import pandas as pd
 
-from backend.search.collection import _canonical_url
+from backend.search.ingestion.collection import _canonical_url
 from backend.evaluation.providers import evaluate_jobs_with_claude
 
 

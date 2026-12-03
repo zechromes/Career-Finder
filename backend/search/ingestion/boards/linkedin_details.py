@@ -153,7 +153,7 @@ def fetch_details(identifier: str, session=None) -> dict:
     logo = soup.find("img", {"class": "artdeco-entity-image"})
     # The page shows the latest posting ("Reposted 6 days ago"); search cards keep
     # the original date. Store it as a date so cached copies stay correct.
-    from backend.search.collection import _parse_posted_at
+    from backend.search.ingestion.collection import _parse_posted_at
 
     shown = soup.find(class_="posted-time-ago__text")
     posted = _parse_posted_at(shown.get_text(" ", strip=True)) if shown else None

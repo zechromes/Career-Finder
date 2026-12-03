@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from langchain_core.documents import Document
-from backend.search.retrieval import retrieve_relevant_jobs
+from backend.search.matching.retrieval import retrieve_relevant_jobs
 from backend.evaluation.candidate_fit import (
     posting_exceeds_candidate_level,
     stated_experience_years,
@@ -221,7 +221,7 @@ class RetrievalFixTests(unittest.TestCase):
         self.assertEqual(self.retrieve(docs, description_years=True, **kwargs)[0], "AI Developer")
 
     def test_reranker_can_be_switched_per_call(self):
-        from backend.search import rerank
+        from backend.search.matching import rerank
 
         docs = [self.doc("A"), self.doc("B")]
         with patch.object(rerank, "rerank", side_effect=lambda q, items, text: items[::-1]) as call:

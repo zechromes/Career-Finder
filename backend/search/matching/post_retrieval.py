@@ -14,10 +14,10 @@ import copy
 import json
 import math
 
-from backend.search import rerank
-from backend.search.collection import posting_text
-from backend.search.retrieval import posting_key
-from backend.search.skill_years import candidate_skill_years, skill_adjustment, skill_matches, skill_penalty, years_step
+from backend.search.matching import rerank
+from backend.search.ingestion.collection import posting_text
+from backend.search.matching.retrieval import posting_key
+from backend.search.matching.skill_years import candidate_skill_years, skill_adjustment, skill_matches, skill_penalty, years_step
 
 LEVEL_RANK = {
     "intern": 0, "entry": 1, "junior": 1, "graduate": 1, "mid": 2,
@@ -54,7 +54,7 @@ def funnel(candidates, profile_text, cand_level, cand_years,
     retrieval_score, in Retrieval order. pool_size/top_k 0 = all. profile (a resume dict) is
     needed for the skill rules. Jobs like ones in dismissal_feedback sort after the rest, as
     retrieval's stable partition did. Returns (rows, reranked)."""
-    from backend.search.preferences import dismissal_matcher
+    from backend.search.matching.preferences import dismissal_matcher
 
     dismissed = dismissal_matcher(dismissal_feedback)
     # Matched under every rule so each row can show its skills.

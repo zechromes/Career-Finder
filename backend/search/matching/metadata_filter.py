@@ -10,8 +10,8 @@ import time
 import uuid
 
 from backend.evaluation.candidate_fit import experience_context
-from backend.search.filters import work_arrangement
-from backend.search.locations import place
+from backend.search.matching.filters import work_arrangement
+from backend.search.ingestion.locations import place
 
 # The record field each clause reads, named in a dropped job's reason.
 FIELDS = {"location": "location", "work arrangement": "work_arrangement", "freshness": "posted_at"}

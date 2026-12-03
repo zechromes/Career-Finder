@@ -11,8 +11,8 @@ from langchain_core.documents import Document
 
 from backend import app as web, runs
 from backend.schemas.resume import ResumeProfile
-from backend.search import post_retrieval as post
-from backend.search.post_retrieval import funnel, seniority_multiplier
+from backend.search.matching import post_retrieval as post
+from backend.search.matching.post_retrieval import funnel, seniority_multiplier
 
 
 class SeniorityMultiplierTests(unittest.TestCase):
@@ -39,7 +39,7 @@ class SeniorityMultiplierTests(unittest.TestCase):
         self.assertEqual(seniority_multiplier("lead", 3, "senior", 3), 0.55)
 
     def test_lead_staff_and_principal_titles_rank_above_senior(self):
-        from backend.search.preferences import explicit_level, indexed_level
+        from backend.search.matching.preferences import explicit_level, indexed_level
 
         for title, level in (("Staff Engineer", "staff"), ("Lead Data Engineer", "lead"),
                              ("Tech Lead", "lead"), ("Principal Scientist", "principal"),
@@ -187,8 +187,8 @@ class PostRetrievalEndpointTests(unittest.TestCase):
                                               for j in jobs), 1)]
         body = dict(profile=ResumeProfile(name="Candidate").model_dump(), jobs=jobs, ranked=ranked,
                     career_level="entry", relevant_years_experience=0)
-        with patch("backend.search.retrieval.retrieve_relevant_jobs") as search, patch(
-            "backend.search.collection.vectorize_jobs_to_db"
+        with patch("backend.search.matching.retrieval.retrieve_relevant_jobs") as search, patch(
+            "backend.search.ingestion.collection.vectorize_jobs_to_db"
         ) as index, patch.object(post.rerank, "scores", return_value=[0.0, 0.0]), patch.object(
             post.rerank, "enabled", return_value=True
         ):

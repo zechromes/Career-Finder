@@ -1,8 +1,8 @@
 """Incremental searches preserve prior assessments and evaluate only new postings."""
 
 from backend.search import service as search_service
-from backend.search import retrieval
-from backend.search import board_cooldown, collection
+from backend.search.matching import retrieval
+from backend.search.ingestion import board_cooldown, collection
 from backend import runs
 from backend.profiles import storage
 from backend.profiles import service as profiles_service
@@ -22,7 +22,7 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 from backend import app as api
-from backend.search.history import unseen_postings
+from backend.search.ingestion.history import unseen_postings
 from backend.evaluation.runtime import EvaluationFailure
 
 
@@ -397,7 +397,7 @@ class FindMoreJobsTests(unittest.TestCase):
             preferences=prefs, scrape_errors=["LinkedIn description request failed."]
         )
         with patch.object(runs, "threading", SimpleNamespace(Thread=thread)), patch(
-            "backend.search.board_cooldown.remaining", return_value=0
+            "backend.search.ingestion.board_cooldown.remaining", return_value=0
         ):
             response = self.client.post("/api/searches/test/retry-scraping")
         self.assertEqual(response.status_code, 202)
@@ -418,7 +418,7 @@ class FindMoreJobsTests(unittest.TestCase):
         )
         before = copy.deepcopy(runs.RUNS["test"])
         with patch.object(runs, "threading", SimpleNamespace(Thread=thread)), patch(
-            "backend.search.board_cooldown.remaining", return_value=600
+            "backend.search.ingestion.board_cooldown.remaining", return_value=600
         ):
             response = self.client.post("/api/searches/test/retry-scraping")
         self.assertEqual(response.status_code, 202)

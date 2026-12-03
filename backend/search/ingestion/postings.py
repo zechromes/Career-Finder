@@ -8,7 +8,7 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from backend.observability import stage
-from backend.search import ingestion_log
+from backend.search.ingestion import ingestion_log
 
 
 def _text_value(item: dict, *keys: str, default: str = "") -> str:
@@ -152,7 +152,7 @@ def _worldwide(locations: list[str]) -> bool:
 
 
 def _location_matches(job_location: str, requested_locations: list[str]) -> bool:
-    from backend.search.locations import location_matches
+    from backend.search.ingestion.locations import location_matches
 
     return location_matches(job_location, requested_locations)
 

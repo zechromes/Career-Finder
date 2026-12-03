@@ -32,17 +32,11 @@ from backend.schemas.playground import (
     UploadBenchmark,
     UploadPlayground,
 )
-from backend.search import (
-    collection,
-    ingestion_log,
-    metadata_filter,
-    post_retrieval,
-    rerank,
-    retrieval,
-)
-from backend.search import query_architect
-from backend.search.embedding_text import profile_embedding_text
-from backend.search.skill_years import years_sentences
+from backend.search.ingestion import collection, ingestion_log
+from backend.search.matching import metadata_filter, post_retrieval, rerank, retrieval
+from backend.search.queries import query_architect
+from backend.search.matching.embedding_text import profile_embedding_text
+from backend.search.matching.skill_years import years_sentences
 
 router = APIRouter(prefix="/api/playground", tags=["Playground"])
 # "/" allows ollama/<name> local models.

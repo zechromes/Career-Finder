@@ -11,11 +11,11 @@ from pathlib import Path
 from typing import Literal
 from fastapi import Form, HTTPException
 from backend.schemas.resume import ResumeProfile
-from backend.search.collection import _job_key
-from backend.search.history import assessment_posting, unseen_postings
+from backend.search.ingestion.collection import _job_key
+from backend.search.ingestion.history import assessment_posting, unseen_postings
 from backend.schemas.contracts import FindMoreRequest, ProfileConfirmation, Preferences
-from backend.search.embedding_text import profile_embedding_text
-from backend.search.ranking import retrieval_query_weights
+from backend.search.matching.embedding_text import profile_embedding_text
+from backend.search.matching.ranking import retrieval_query_weights
 from backend.evaluation.orchestration import identity
 from backend.exports import export_jobs_excel
 from backend.cli import profile_to_context
@@ -24,11 +24,11 @@ import backend.evaluation.service as evaluation_service
 import backend.profiles.service as profiles_service
 import backend.runs as runs
 import backend.evaluation.orchestration as orchestration
-import backend.search.collection as collection
-import backend.search.ingestion_log as ingestion_log
-import backend.search.retrieval as retrieval
+import backend.search.ingestion.collection as collection
+import backend.search.ingestion.ingestion_log as ingestion_log
+import backend.search.matching.retrieval as retrieval
 
-from backend.search import board_cooldown
+from backend.search.ingestion import board_cooldown
 
 LOGGER = logging.getLogger(__name__)
 # Post-Retrieval sizes: the cross-encoder scores the top 150, and 50 go to evaluation.
@@ -67,7 +67,7 @@ def execute_job_search(run_id, resume_path, options):
         from backend.evaluation.providers import warm_availability
 
         warm_availability()
-        from backend.search.preferences import load_feedback
+        from backend.search.matching.preferences import load_feedback
 
         # Read owner-scoped feedback once; later changes affect the next search.
         dismissal_feedback = load_feedback(run_id)
@@ -471,7 +471,7 @@ def execute_job_search(run_id, resume_path, options):
 
 def _drop_ineligible(jobs, options, ingestion):
     """Apply the search's exclusion, work-type and seniority filters, logging each drop."""
-    from backend.search.filters import work_arrangement, matches_seniority
+    from backend.search.matching.filters import work_arrangement, matches_seniority
     exclusions = [
         value.lower() for value in options.get("exclusions", []) if value.strip()
     ]
@@ -578,7 +578,7 @@ def _shortlist(
     seen_postings,
 ):
     """Pre-Retrieval -> Retrieval -> Post-Retrieval, as the Playground runs them."""
-    from backend.search import metadata_filter, post_retrieval, rerank
+    from backend.search.matching import metadata_filter, post_retrieval, rerank
 
     profile_text = profile_embedding_text(candidate_profile)
     user = metadata_filter.user_metadata(

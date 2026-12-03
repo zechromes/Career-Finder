@@ -3,7 +3,7 @@
 import copy
 import re
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
-from backend.search.filters import LEVEL_PATTERNS
+from backend.search.matching.filters import LEVEL_PATTERNS
 from backend.schemas.contracts import DismissalPreference
 
 

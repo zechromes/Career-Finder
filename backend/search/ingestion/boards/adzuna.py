@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from backend.observability import submit
-from backend.search.postings import (
+from backend.search.ingestion.postings import (
     _description_value,
     _filter_recent_jobs,
     _filter_requested_locations,

@@ -11,7 +11,7 @@ from backend.schemas.resume import ResumeProfile
 from backend.evaluation.cache import cached_assessment
 from backend.evaluation import orchestration
 from backend.evaluation.runtime import EvaluationFailure
-from backend.search.ranking import retrieval_query_weights, reciprocal_rank_fusion
+from backend.search.matching.ranking import retrieval_query_weights, reciprocal_rank_fusion
 
 
 def setUpModule():
@@ -165,7 +165,7 @@ class ReviewTests(unittest.TestCase):
             )
 
     def test_filtered_collection_uses_bounded_allowance_and_caps_eligible_jobs(self):
-        from backend.search.collection import fetch_job_vacancies
+        from backend.search.ingestion.collection import fetch_job_vacancies
 
         jobs = [
             dict(
@@ -185,8 +185,8 @@ class ReviewTests(unittest.TestCase):
             for i in range(3)
         ]
         with patch(
-            "backend.search.collection._fetch_job_vacancies_uncached", return_value=jobs
-        ) as fetch, patch("backend.search.collection.CollectionCache") as cache:
+            "backend.search.ingestion.collection._fetch_job_vacancies_uncached", return_value=jobs
+        ) as fetch, patch("backend.search.ingestion.collection.CollectionCache") as cache:
             cache.return_value.collect.side_effect = (
                 lambda parameters, operation, *args: (operation()[0], False)
             )

@@ -13,8 +13,8 @@ import tiktoken
 from backend import app as web, runs
 from backend.profiles import extraction, structured_upload, upload
 from backend.schemas.resume import ResumeProfile
-from backend.search import collection, ingestion_log
-from backend.search.query_architect import HydeAd, QueryPlan, SkillCluster
+from backend.search.ingestion import collection, ingestion_log
+from backend.search.queries.query_architect import HydeAd, QueryPlan, SkillCluster
 
 PLAN = QueryPlan(
     hyde_ads=[HydeAd(track="Data", query="Data ad")],
@@ -37,8 +37,8 @@ class PlaygroundTests(unittest.TestCase):
         cache = tempfile.TemporaryDirectory()
         self.addCleanup(cache.cleanup)
         for patcher in (
-            patch("backend.search.query_architect._generate", return_value=PLAN),
-            patch("backend.search.query_architect.HYDE_QUERY_CACHE_DIR", Path(cache.name)),
+            patch("backend.search.queries.query_architect._generate", return_value=PLAN),
+            patch("backend.search.queries.query_architect.HYDE_QUERY_CACHE_DIR", Path(cache.name)),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -333,7 +333,7 @@ class PlaygroundTests(unittest.TestCase):
 
     def test_retrieval_ranks_jobs_like_a_real_search_without_a_run(self):
         from langchain_core.documents import Document
-        from backend.search import retrieval
+        from backend.search.matching import retrieval
 
         profile = ResumeProfile(name="Candidate", tech_skills=["Python"])
         ranked = [
@@ -373,7 +373,7 @@ class PlaygroundTests(unittest.TestCase):
         self.assertEqual((runs.RUNS, list(runs.RUNS_DIR.iterdir())), ({}, []))
 
     def test_query_architect_failure_is_reported_not_replaced(self):
-        with patch("backend.search.query_architect._generate", side_effect=TimeoutError()):
+        with patch("backend.search.queries.query_architect._generate", side_effect=TimeoutError()):
             response = self.client.post(
                 "/api/playground/queries",
                 json=dict(profile=ResumeProfile(name="Candidate").model_dump(), queries=["Data Engineer"]),
@@ -382,7 +382,7 @@ class PlaygroundTests(unittest.TestCase):
         self.assertIn("query architect", response.json()["detail"])
 
     def test_queries_stage_builds_queries_without_ranking(self):
-        from backend.search import retrieval
+        from backend.search.matching import retrieval
 
         profile = ResumeProfile(name="Candidate", tech_skills=["Python"], entry_evidence=[
             dict(entry="Analyst | Example Co", type="job", hard_skills=["Python", "SQL"])])
@@ -400,12 +400,12 @@ class PlaygroundTests(unittest.TestCase):
         self.assertIn("total_seconds", body["latency"])
 
     def test_retrieval_searches_the_given_queries_without_rebuilding(self):
-        from backend.search import retrieval
+        from backend.search.matching import retrieval
 
         given = [dict(text="Edited query", weight=0.7), dict(text="Python", weight=0.3)]
         with patch.object(collection, "vectorize_jobs_to_db"), patch.object(
             retrieval, "retrieve_relevant_jobs", return_value=[]
-        ) as retrieve, patch("backend.search.query_architect._generate") as ads:
+        ) as retrieve, patch("backend.search.queries.query_architect._generate") as ads:
             response = self.client.post(
                 "/api/playground/retrieval",
                 json=dict(

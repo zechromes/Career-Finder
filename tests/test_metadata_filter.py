@@ -11,8 +11,8 @@ from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
 from backend import app as web, runs
-from backend.search import metadata_filter as mf
-from backend.search.retrieval import retrieve_relevant_jobs
+from backend.search.matching import metadata_filter as mf
+from backend.search.matching.retrieval import retrieve_relevant_jobs
 
 NOW = 1_800_000_000
 DAY = 86400
@@ -76,7 +76,7 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(kept, [True, True, False])
 
     def test_remote_job_elsewhere_in_the_country_survives_a_city_filter(self):
-        from backend.search.locations import place
+        from backend.search.ingestion.locations import place
 
         self.assertEqual(place("Australia (Remote)"), ("", "australia"))
         user = mf.user_metadata(None, ["Sydney"], "any", 0, now=NOW)

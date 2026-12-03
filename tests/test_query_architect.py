@@ -12,8 +12,8 @@ from unittest.mock import patch
 
 from langchain_core.documents import Document
 
-from backend.search import query_architect as qa
-from backend.search.retrieval import retrieve_relevant_jobs
+from backend.search.queries import query_architect as qa
+from backend.search.matching.retrieval import retrieve_relevant_jobs
 
 PROFILE = dict(
     name="Private Name",

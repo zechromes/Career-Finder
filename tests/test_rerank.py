@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from langchain_core.documents import Document
-from backend.search import rerank
+from backend.search.matching import rerank
 
 
 class FuseTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class FuseTests(unittest.TestCase):
 
 class RetrievalRerankTests(unittest.TestCase):
     def retrieve(self, scores):
-        from backend.search import retrieval
+        from backend.search.matching import retrieval
 
         docs = [Document(page_content=f"job {i}", metadata={"url": f"u{i}"}) for i in range(3)]
         store = MagicMock()
@@ -37,10 +37,10 @@ class RetrievalRerankTests(unittest.TestCase):
         with patch.dict("sys.modules", modules), patch.dict(
             os.environ, {"RERANKER": "on"}
         ), patch(
-            "backend.search.retrieval.corpus",
+            "backend.search.matching.retrieval.corpus",
             return_value=(["u0", "u1", "u2"], docs, MagicMock()),
         ), patch(
-            "backend.search.retrieval.reciprocal_rank_fusion", return_value=[0, 1, 2]
+            "backend.search.matching.retrieval.reciprocal_rank_fusion", return_value=[0, 1, 2]
         ), patch.object(rerank, "scores", scores):
             found = retrieval.retrieve_relevant_jobs("profile", "/unused", top_k=0, queries=["Python"])
         return [doc.page_content for doc in found]

@@ -3,8 +3,8 @@
 from backend.profiles import upload as profiles_upload
 from backend.profiles import structured_upload
 from backend.search import service as search_service
-from backend.search import retrieval
-from backend.search import collection
+from backend.search.matching import retrieval
+from backend.search.ingestion import collection
 from backend.schemas import resume as resume_schema
 from backend import runs_api
 from backend import runs

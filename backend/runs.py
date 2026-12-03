@@ -109,7 +109,7 @@ def snapshot(run_id):
         data["phases"] = phases_for(data)
         data["worker_active"] = run_id in ACTIVE_WORKERS
         # Rate limits are handled behind the scenes, including in older saved runs.
-        from backend.search.board_cooldown import saved_rate_limit
+        from backend.search.ingestion.board_cooldown import saved_rate_limit
 
         data["scrape_errors"] = [
             message

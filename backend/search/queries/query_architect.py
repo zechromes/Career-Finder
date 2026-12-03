@@ -13,7 +13,7 @@ import json
 from pydantic import BaseModel, Field
 
 from backend.paths import HYDE_QUERY_CACHE_DIR
-from backend.search.hyde import HYDE_PREFIX
+from backend.search.queries.hyde import HYDE_PREFIX
 
 # Marks a query retrieval sends to BM25 only, with the prefix removed.
 KEYWORDS_PREFIX = "Keywords: "

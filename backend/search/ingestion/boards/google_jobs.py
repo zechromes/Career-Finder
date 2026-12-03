@@ -6,7 +6,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-from backend.search.board_cooldown import RateLimitNotice
+from backend.search.ingestion.board_cooldown import RateLimitNotice
 
 
 class GoogleJobsError(RuntimeError):

@@ -6,7 +6,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from backend.search import collection, ingestion_log
+from backend.search.ingestion import collection, ingestion_log
 
 
 def _module_of(function):

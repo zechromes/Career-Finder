@@ -1,7 +1,7 @@
 """Posting identity for incremental search, separate from assessment identity."""
 
 from backend.observability import stage
-from backend.search.collection import _job_key, deduplicate_jobs
+from backend.search.ingestion.collection import _job_key, deduplicate_jobs
 import json
 
 

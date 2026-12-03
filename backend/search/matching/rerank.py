@@ -7,7 +7,7 @@ posting text never leave the machine. The weights download once from Hugging Fac
 import os
 from functools import lru_cache
 from backend.observability import stage
-from backend.search.ranking import reciprocal_rank_fusion
+from backend.search.matching.ranking import reciprocal_rank_fusion
 
 MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 # Matches the Automatic shortlist's evaluate-everything limit; later postings keep their place.

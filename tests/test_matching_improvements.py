@@ -2,11 +2,11 @@
 import unittest
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock
-from backend.search.ranking import BM25Index, reciprocal_rank_fusion, retrieval_queries
+from backend.search.matching.ranking import BM25Index, reciprocal_rank_fusion, retrieval_queries
 from backend.schemas.evaluation import RequirementVerdict
 from backend.evaluation.evidence import score_requirements
-from backend.search.embedding_cache import CachedJobEmbeddings
-from backend.search.collection import deduplicate_jobs
+from backend.search.matching.embedding_cache import CachedJobEmbeddings
+from backend.search.ingestion.collection import deduplicate_jobs
 from scripts.measure_matching import measure
 
 
@@ -27,7 +27,7 @@ class MatchingTests(unittest.TestCase):
         self.assertNotIn("Private", " ".join(queries))
 
     def test_each_resume_entry_is_its_own_query_within_the_experience_vote(self):
-        from backend.search.ranking import retrieval_query_weights
+        from backend.search.matching.ranking import retrieval_query_weights
 
         profile = {
             "tech_skills": ["Python"],
@@ -47,7 +47,7 @@ class MatchingTests(unittest.TestCase):
         self.assertGreater(weights[entries[1]], weights[entries[2]])
 
     def test_skill_groups_are_weighted_by_evidence_not_by_listing(self):
-        from backend.search.ranking import retrieval_query_weights
+        from backend.search.matching.ranking import retrieval_query_weights
 
         sentence = "Experience building APIs with Python and FastAPI."
         profile = {
@@ -83,7 +83,7 @@ class MatchingTests(unittest.TestCase):
         self.assertFalse(any("Docker" in query for query in after))
 
     def test_keyword_queries_weigh_like_an_average_named_skill(self):
-        from backend.search.ranking import retrieval_query_weights
+        from backend.search.matching.ranking import retrieval_query_weights
 
         profile = {
             "tech_skills": ["Python", "FastAPI", "Unity"],
@@ -97,7 +97,7 @@ class MatchingTests(unittest.TestCase):
         self.assertNotIn("Unity Kubernetes", weights)
 
     def test_entry_type_and_extracted_end_date_scale_experience(self):
-        from backend.search.ranking import retrieval_query_weights
+        from backend.search.matching.ranking import retrieval_query_weights
 
         job, hackathon, undated = "Built Python APIs", "Python hackathon bot", "Python CLI tool"
         profile = {
@@ -118,7 +118,7 @@ class MatchingTests(unittest.TestCase):
 
     def test_legacy_builder_stays_available_for_comparison(self):
         from unittest.mock import patch
-        from backend.search.ranking import retrieval_queries, retrieval_query_weights
+        from backend.search.matching.ranking import retrieval_queries, retrieval_query_weights
 
         profile = {"tech_skills": ["Python", "SQL"], "work_history": ["Built APIs 2024-Present"]}
         legacy = retrieval_queries(profile, ["Developer"], builder="legacy")
@@ -130,7 +130,7 @@ class MatchingTests(unittest.TestCase):
 
     def test_skills_builder_searches_skills_weighted_by_experience(self):
         from unittest.mock import patch
-        from backend.search.ranking import retrieval_query_weights
+        from backend.search.matching.ranking import retrieval_query_weights
 
         entry = "Built employee-record prototypes in Vue and Node.js 2025-Present"
         profile = {
@@ -168,7 +168,7 @@ class MatchingTests(unittest.TestCase):
             retrieval_query_weights(profile, [])
 
     def test_skill_names_match_how_resumes_write_skills(self):
-        from backend.search.ranking import _mentions, skill_label, tokens
+        from backend.search.matching.ranking import _mentions, skill_label, tokens
 
         # Each skill as resumes list it, an entry that shows it, and one that must not.
         cases = [
@@ -193,7 +193,7 @@ class MatchingTests(unittest.TestCase):
         self.assertEqual(skill_label("Python"), "Python")
 
     def test_skills_builder_keeps_listed_only_skills_at_low_weight(self):
-        from backend.search.ranking import retrieval_query_weights
+        from backend.search.matching.ranking import retrieval_query_weights
 
         profile = {
             "tech_skills": ["Python", "Docker (basics)"],
@@ -211,7 +211,7 @@ class MatchingTests(unittest.TestCase):
         self.assertFalse(any("Docker" in query for query in retrieval_query_weights(profile, [])))
 
     def test_long_skill_list_does_not_outweigh_a_strongly_proven_short_one(self):
-        from backend.search.ranking import retrieval_query_weights
+        from backend.search.matching.ranking import retrieval_query_weights
 
         ml = ["PyTorch", "Keras", "NumPy", "Pandas", "OpenCV", "Seaborn"]
         profile = {
@@ -235,7 +235,7 @@ class MatchingTests(unittest.TestCase):
 
     def test_soft_skills_are_not_searched_unless_given_a_vote(self):
         from unittest.mock import patch
-        from backend.search.ranking import retrieval_query_weights
+        from backend.search.matching.ranking import retrieval_query_weights
 
         entry = "Team lead | Mentored two interns | 2025 - Present"
         profile = {
@@ -436,7 +436,7 @@ class MatchingTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
         from langchain_core.documents import Document
-        from backend.search.retrieval import retrieve_relevant_jobs
+        from backend.search.matching.retrieval import retrieve_relevant_jobs
 
         documents = [
             Document(
@@ -492,7 +492,7 @@ class CompareQueryBuildersTests(unittest.TestCase):
                     Document("y", metadata={"title": "Python Developer", "company": "B"})]
             with patch.object(compare_query_builders, "RUNS_DIR", Path(directory)), patch.object(
                 compare_query_builders, "retrieve_relevant_jobs", return_value=jobs
-            ) as retrieve, patch("backend.search.hyde.job_ads", return_value=["Python Developer ad"]):
+            ) as retrieve, patch("backend.search.queries.hyde.job_ads", return_value=["Python Developer ad"]):
                 report = compare_query_builders.compare("run1", top=2)
         self.assertEqual(retrieve.call_count, 4)
         self.assertIn("Python", [row["query"] for row in report["legacy"]["queries"]])
@@ -503,7 +503,7 @@ class CompareQueryBuildersTests(unittest.TestCase):
 
 class RoleWordTests(unittest.TestCase):
     def test_two_letter_role_words_raise_entry_relevance(self):
-        from backend.search.ranking import retrieval_query_weights
+        from backend.search.matching.ranking import retrieval_query_weights
 
         ai, web = "Built AI agents 2025-Present", "Built web pages 2025-Present"
         weights = retrieval_query_weights({"work_history": [ai, web]}, ["AI Engineer"])
@@ -513,7 +513,7 @@ class RoleWordTests(unittest.TestCase):
 class RetrievalWeightConfigTests(unittest.TestCase):
     def test_environment_overrides_one_setting_and_rejects_typos(self):
         from unittest.mock import patch
-        from backend.search.ranking import retrieval_query_weights, retrieval_weights
+        from backend.search.matching.ranking import retrieval_query_weights, retrieval_weights
 
         profile = {
             "tech_skills": ["Python"],
@@ -532,7 +532,7 @@ class RetrievalWeightConfigTests(unittest.TestCase):
                     retrieval_weights()
 
     def test_seniority_and_filler_words_in_roles_do_not_raise_relevance(self):
-        from backend.search.ranking import retrieval_query_weights
+        from backend.search.matching.ranking import retrieval_query_weights
 
         entries = [f"Built thing {n} of the platform 2025-Present" for n in range(4)]
         data = entries + ["Ran data pipelines 2025-Present"]
@@ -543,7 +543,7 @@ class RetrievalWeightConfigTests(unittest.TestCase):
 
 class CrossBoardDuplicateTests(unittest.TestCase):
     def test_same_job_on_two_boards_merges_despite_different_descriptions(self):
-        from backend.search import ingestion_log
+        from backend.search.ingestion import ingestion_log
 
         seek = dict(
             company="NTP Talent Pty Ltd",

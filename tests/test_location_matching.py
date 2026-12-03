@@ -1,6 +1,6 @@
 import unittest
-from backend.search.collection import _location_matches as collection_match
-from backend.search.retrieval import _location_matches as retrieval_match
+from backend.search.ingestion.collection import _location_matches as collection_match
+from backend.search.matching.retrieval import _location_matches as retrieval_match
 
 
 class LocationMatchingTests(unittest.TestCase):

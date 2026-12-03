@@ -8,8 +8,8 @@ import re
 from collections import Counter, defaultdict
 from datetime import date
 from functools import lru_cache
-from backend.search.embedding_text import entry_year, profile_embedding_text
-from backend.search.filters import LEVEL_PATTERNS
+from backend.search.matching.embedding_text import entry_year, profile_embedding_text
+from backend.search.matching.filters import LEVEL_PATTERNS
 
 LOGGER = logging.getLogger(__name__)
 
@@ -373,7 +373,7 @@ def _evidence_votes(
     role_queries = {role: 1.0 for role in roles}
     ad_queries = {}
     if hyde and config["votes"]["roles"]:
-        from backend.search.hyde import HYDE_PREFIX, job_ads
+        from backend.search.queries.hyde import HYDE_PREFIX, job_ads
 
         ads = job_ads(
             roles,
@@ -494,7 +494,7 @@ def retrieval_query_weights(profile, target_roles=(), builder=None):
     if name == "legacy":
         return _legacy_weights(profile, target_roles)
     if name == "architect":
-        from backend.search import query_architect
+        from backend.search.queries import query_architect
 
         try:
             weights = query_architect.weighted_queries(query_architect.plan(profile, target_roles))

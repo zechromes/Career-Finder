@@ -1,6 +1,6 @@
 # Application entry point and helpers for extraction.
 from backend.observability import stage
-from backend.search.embedding_text import profile_embedding_text
+from backend.search.matching.embedding_text import profile_embedding_text
 import os
 from pathlib import Path
 from typing import BinaryIO

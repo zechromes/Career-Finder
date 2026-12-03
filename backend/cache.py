@@ -65,7 +65,7 @@ def _clear(name):
         shutil.rmtree(_directory(name), ignore_errors=True)
         return
     from chromadb.api.shared_system_client import SharedSystemClient
-    from backend.search import shared_index
+    from backend.search.matching import shared_index
 
     with shared_index._LOCK:
         shutil.rmtree(_directory(name), ignore_errors=True)

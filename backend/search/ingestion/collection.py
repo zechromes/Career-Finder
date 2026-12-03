@@ -1,11 +1,11 @@
 # Application entry point and helpers for collection.
 from backend.observability import stage, submit, mark
-from backend.search.embedding_cache import CachedJobEmbeddings
-from backend.search.collection_cache import CollectionCache
-from backend.search import board_cooldown, ingestion_log
+from backend.search.matching.embedding_cache import CachedJobEmbeddings
+from backend.search.ingestion.collection_cache import CollectionCache
+from backend.search.ingestion import board_cooldown, ingestion_log
 from backend import models
 from backend.paths import JOB_EMBEDDING_CACHE_DIR
-from backend.search.embedding_text import job_embedding_text
+from backend.search.matching.embedding_text import job_embedding_text
 import os
 import logging
 import time
@@ -19,7 +19,7 @@ load_dotenv()
 
 
 # Re-exported: callers and tests import these from collection.
-from backend.search.postings import (  # noqa: F401
+from backend.search.ingestion.postings import (  # noqa: F401
     _text_value,
     _description_value,
     _posted_value,
@@ -38,7 +38,7 @@ from backend.search.postings import (  # noqa: F401
     card_duplicate,
     deduplicate_jobs,
 )
-from backend.search.adzuna import (  # noqa: F401
+from backend.search.ingestion.boards.adzuna import (  # noqa: F401
     ADZUNA_COUNTRIES,
     _adzuna_page,
     _country_for_location,
@@ -145,7 +145,7 @@ class _RateLimitObserver(logging.Handler):
         if re.search(
             r"\b(?:status(?:\s+code)?|HTTP)\s*[:=]?\s*429\b", record.getMessage(), re.I
         ):
-            from backend.search import board_cooldown
+            from backend.search.ingestion import board_cooldown
 
             self.hit = True
             board_cooldown.mark_limited(self.board)
@@ -184,11 +184,11 @@ def fetch_job_vacancies(
         or search_filters.get("work_type", "any") != "any"
         or search_filters.get("seniority", "auto") not in {"auto", "any"}
     )
-    from backend.search.adaptive import settings
+    from backend.search.ingestion.adaptive import settings
 
     adaptive_config = settings() if adaptive and provider != "adzuna" else None
     collection_limit = n_result * 3 if constrained and not adaptive_config else n_result
-    from backend.search.jobspy_details import pool_factor
+    from backend.search.ingestion.boards.jobspy_details import pool_factor
 
     parameters = {
         "screen_pool_factors": {
@@ -276,7 +276,7 @@ def fetch_job_vacancies(
                 ),
             )
             if constrained and not adaptive_config:
-                from backend.search.filters import matches_search_filters
+                from backend.search.matching.filters import matches_search_filters
 
                 counts = {}
                 eligible = []
@@ -437,7 +437,7 @@ def _fetch_job_vacancies_uncached(
     def fetch_seek(
         query: str, search_location: str, requested_locations: list[str]
     ) -> list[dict]:
-        from backend.search.seek import collect
+        from backend.search.ingestion.boards.seek import collect
 
         if on_status:
             on_status("SEEK: collecting postings and descriptions…")
@@ -458,15 +458,10 @@ def _fetch_job_vacancies_uncached(
         return rows
 
     if adaptive_config:
-        from backend.search import (
-            adaptive as rounds,
-            jobspy_details,
-            board_cooldown,
-            google_jobs,
-            seek,
-        )
-        from backend.search.filters import filter_reason, work_arrangement
-        from backend.search.history import unseen_postings
+        from backend.search.ingestion import adaptive as rounds, board_cooldown
+        from backend.search.ingestion.boards import jobspy_details, google_jobs, seek
+        from backend.search.matching.filters import filter_reason, work_arrangement
+        from backend.search.ingestion.history import unseen_postings
 
         filters = dict(search_filters or {})
         if remote and filters.get("work_type", "any") == "any":
@@ -801,7 +796,8 @@ def _fetch_job_vacancies_uncached(
 
     def fetch_limited_board(searches: list[tuple]) -> list[dict]:
         """Share a single board budget across roles, locations and countries."""
-        from backend.search import jobspy_details, board_cooldown
+        from backend.search.ingestion.boards import jobspy_details
+        from backend.search.ingestion import board_cooldown
 
         if not searches:
             return []
@@ -958,10 +954,10 @@ def posting_text(metadata):
 def vector_record(job):
     """The text and metadata one job is embedded and stored under in ChromaDB."""
     from backend.evaluation.candidate_fit import stated_experience_years
-    from backend.search.filters import work_arrangement
-    from backend.search.locations import place
-    from backend.search.preferences import indexed_level
-    from backend.search.skill_years import posting_skill_years
+    from backend.search.matching.filters import work_arrangement
+    from backend.search.ingestion.locations import place
+    from backend.search.matching.preferences import indexed_level
+    from backend.search.matching.skill_years import posting_skill_years
 
     posted = _parse_posted_at(str(job.get("posted_at") or ""))
     years = stated_experience_years(job.get("description") or "")
@@ -1022,7 +1018,7 @@ def vectorize_jobs_to_db(
     )
 
     if shared:
-        from backend.search.shared_index import publish
+        from backend.search.matching.shared_index import publish
 
         return publish(documents, persist_dir, embeddings, should_cancel)
 

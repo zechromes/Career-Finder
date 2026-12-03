@@ -17,7 +17,7 @@ _current = contextvars.ContextVar("ingestion_log", default=None)
 
 
 def _identity(job):
-    from backend.search.collection import _job_key
+    from backend.search.ingestion.collection import _job_key
 
     return _job_key(job)
 
@@ -118,7 +118,7 @@ def record_duplicates(jobs, kept, known=(), workspace=()):
     log = _current.get()
     if log is None:
         return
-    from backend.search.collection import _job_key, deduplicate_jobs, same_job_on_two_boards
+    from backend.search.ingestion.collection import _job_key, deduplicate_jobs, same_job_on_two_boards
 
     kept_ids = {id(job) for job in kept}
     workspace_ids = {id(job) for job in workspace}

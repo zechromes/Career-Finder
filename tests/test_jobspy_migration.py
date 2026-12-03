@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 from datetime import date
 import pandas as pd
-from backend.search.collection import fetch_job_vacancies, _jobspy_countries
+from backend.search.ingestion.collection import fetch_job_vacancies, _jobspy_countries
 
 
 class JobSpyMigrationTests(unittest.TestCase):
@@ -92,7 +92,7 @@ class JobSpyMigrationTests(unittest.TestCase):
             )
         ]
         with patch("jobspy.scrape_jobs", side_effect=RuntimeError("blocked")), patch(
-            "backend.search.seek.collect", return_value=rows
+            "backend.search.ingestion.boards.seek.collect", return_value=rows
         ) as collect, patch.dict(
             "os.environ", {"JOB_SEARCH_PROVIDER": "jobspy", "APIFY_API_KEY": ""}
         ):

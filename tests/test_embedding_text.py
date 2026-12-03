@@ -1,6 +1,6 @@
 # Regression coverage for embedding text; fixtures and assertions document the expected behavior.
 import unittest
-from backend.search.embedding_text import (
+from backend.search.matching.embedding_text import (
     profile_embedding_text,
     job_embedding_text,
     clean_job_description,
@@ -132,8 +132,8 @@ class EmbeddingBoundaryTests(unittest.TestCase):
     def test_only_focused_text_is_stored_and_full_text_is_restored(self):
         from unittest.mock import patch, MagicMock
         from types import SimpleNamespace
-        from backend.search.collection import vectorize_jobs_to_db
-        from backend.search.retrieval import retrieve_relevant_jobs
+        from backend.search.ingestion.collection import vectorize_jobs_to_db
+        from backend.search.matching.retrieval import retrieve_relevant_jobs
 
         job = {
             "title": "Engineer",
@@ -170,7 +170,7 @@ class EmbeddingBoundaryTests(unittest.TestCase):
 
     def test_record_stores_normalized_filter_fields(self):
         from datetime import datetime, timezone
-        from backend.search.collection import vector_record
+        from backend.search.ingestion.collection import vector_record
 
         base = {
             "title": "Senior Data Engineer",

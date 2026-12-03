@@ -15,9 +15,9 @@ import json
 import re
 
 from backend.paths import RUNS_DIR
-from backend.search.embedding_text import profile_embedding_text
-from backend.search.ranking import retrieval_queries, retrieval_query_weights
-from backend.search.retrieval import retrieve_relevant_jobs
+from backend.search.matching.embedding_text import profile_embedding_text
+from backend.search.matching.ranking import retrieval_queries, retrieval_query_weights
+from backend.search.matching.retrieval import retrieve_relevant_jobs
 
 OFF_TARGET = {
     "mobile": r"\b(ios|android|mobile|flutter|react native)\b",

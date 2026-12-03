@@ -5,8 +5,9 @@ import os
 import logging
 
 from backend.paths import JOB_DESCRIPTION_CACHE_DIR
-from backend.search import linkedin_details, board_cooldown
-from backend.search.adaptive import RETRY_FLAG
+from backend.search.ingestion.boards import linkedin_details
+from backend.search.ingestion import board_cooldown
+from backend.search.ingestion.adaptive import RETRY_FLAG
 
 screen_by_title = linkedin_details.screen_by_title
 

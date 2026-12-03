@@ -44,7 +44,7 @@ class CacheSettingsTest(unittest.TestCase):
         self.assertEqual(set(sizes.values()), {(0, 0)})
 
     def test_clearing_the_index_drops_in_memory_corpora(self):
-        from backend.search import shared_index
+        from backend.search.matching import shared_index
 
         (self.root / "job_index").mkdir()
         shared_index._CORPORA["synthetic"] = ([], None)

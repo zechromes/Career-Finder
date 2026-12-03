@@ -1,7 +1,7 @@
 """Bounded staged collection; yield is coverage, never a prediction of job fit."""
 
 from backend.observability import stage, collection_batch, collection_step, mark
-from backend.search import ingestion_log
+from backend.search.ingestion import ingestion_log
 from contextvars import copy_context
 from dataclasses import dataclass
 import math
@@ -92,7 +92,7 @@ class Budget:
 @stage("jobs.select_descriptions")
 def select_details(jobs, queries, limit):
     """Reserve a quarter for board-order exploration outside title-ranked picks."""
-    from backend.search.jobspy_details import screen_by_title
+    from backend.search.ingestion.boards.jobspy_details import screen_by_title
 
     if len(jobs) <= limit:
         return list(jobs)

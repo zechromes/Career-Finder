@@ -8,9 +8,9 @@ import unittest
 from unittest.mock import patch
 from langchain_core.documents import Document
 
-from backend.search.shared_index import publish, read_scope, corpus, _CORPORA
-from backend.search.retrieval import retrieve_relevant_jobs
-from backend.search.ranking import BM25Index, tokens
+from backend.search.matching.shared_index import publish, read_scope, corpus, _CORPORA
+from backend.search.matching.retrieval import retrieve_relevant_jobs
+from backend.search.matching.ranking import BM25Index, tokens
 
 
 class Embeddings:

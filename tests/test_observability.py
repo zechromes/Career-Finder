@@ -158,7 +158,7 @@ class TracingTests(unittest.TestCase):
         self.assertEqual(len(root_update["dotted_order"].split(".")), 1)
 
     def test_collection_batches_group_each_provider_and_processing_steps(self):
-        from backend.search.adaptive import collect, Stream
+        from backend.search.ingestion.adaptive import collect, Stream
 
         @tracing.stage("jobspy.search")
         def fetch(stream, budget):

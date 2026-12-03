@@ -7,9 +7,9 @@ from unittest.mock import MagicMock, patch
 
 from langchain_core.documents import Document
 
-from backend.search import hyde
-from backend.search.hyde import HYDE_PREFIX
-from backend.search.ranking import retrieval_queries, retrieval_query_weights
+from backend.search.queries import hyde
+from backend.search.queries.hyde import HYDE_PREFIX
+from backend.search.matching.ranking import retrieval_queries, retrieval_query_weights
 
 ENTRY = "Data engineer | Built Python ETL pipelines on Airflow | 2024 - Present"
 PROFILE = {
@@ -57,7 +57,7 @@ class HydeQueryTests(unittest.TestCase):
 
     def test_searches_use_the_query_architect_and_fall_back_to_hyde(self):
         import os
-        from backend.search import query_architect
+        from backend.search.queries import query_architect
 
         with patch.dict(os.environ), patch.object(
             query_architect, "plan", return_value="plan"
@@ -102,9 +102,9 @@ class HydeQueryTests(unittest.TestCase):
         }
         ad = HYDE_PREFIX + ADS[0]
         with patch.dict("sys.modules", modules), patch(
-            "backend.search.retrieval.corpus", return_value=(["a"], [doc], lexical)
-        ), patch("backend.search.retrieval.reciprocal_rank_fusion", return_value=[0]) as fuse:
-            from backend.search.retrieval import retrieve_relevant_jobs
+            "backend.search.matching.retrieval.corpus", return_value=(["a"], [doc], lexical)
+        ), patch("backend.search.matching.retrieval.reciprocal_rank_fusion", return_value=[0]) as fuse:
+            from backend.search.matching.retrieval import retrieve_relevant_jobs
 
             retrieve_relevant_jobs(
                 "ignored", "/unused", top_k=0, queries=[ad, "Python"],
@@ -119,7 +119,7 @@ class HydeQueryTests(unittest.TestCase):
 
 class AutomaticShortlistTests(unittest.TestCase):
     def retrieve(self, pool_size):
-        from backend.search import retrieval
+        from backend.search.matching import retrieval
 
         docs = [Document(page_content=f"job {i}", metadata={"url": f"u{i}"}) for i in range(pool_size)]
         store = MagicMock()
@@ -132,7 +132,7 @@ class AutomaticShortlistTests(unittest.TestCase):
             "langchain_openai": SimpleNamespace(OpenAIEmbeddings=MagicMock()),
         }
         with patch.dict("sys.modules", modules), patch(
-            "backend.search.retrieval.corpus",
+            "backend.search.matching.retrieval.corpus",
             return_value=([d.metadata["url"] for d in docs], docs, lexical),
         ), patch.object(retrieval, "AUTO_ALL_UP_TO", 3), patch.object(
             retrieval, "AUTO_LARGE_POOL_TOP_K", 2
@@ -160,7 +160,7 @@ class QueryExperimentTests(unittest.TestCase):
     }
 
     def queries(self, **options):
-        from backend.search.ranking import retrieval_query_weights
+        from backend.search.matching.ranking import retrieval_query_weights
 
         with patch.dict("os.environ", {"RETRIEVAL_WEIGHTS": json.dumps(options)}):
             return list(retrieval_query_weights(self.PROFILE, [], "skills"))

@@ -6,8 +6,9 @@ import unittest
 from unittest.mock import patch
 
 import pandas as pd
-from backend.search import adaptive, jobspy_details
-from backend.search.collection import fetch_job_vacancies
+from backend.search.ingestion import adaptive
+from backend.search.ingestion.boards import jobspy_details
+from backend.search.ingestion.collection import fetch_job_vacancies
 
 
 def posting(i, **extra):
@@ -154,7 +155,7 @@ class AdaptiveTests(unittest.TestCase):
         self.assertEqual(result, [])
 
     def test_time_limit_stops_searching_and_drops_unread_cards(self):
-        from backend.search import ingestion_log
+        from backend.search.ingestion import ingestion_log
 
         now, calls, log = [0], [], ingestion_log.IngestionLog()
 
@@ -298,8 +299,8 @@ class AdaptiveTests(unittest.TestCase):
                 "JOBSPY_DESCRIPTION_CACHE_DIR": directory,
                 "JOB_COLLECTION_MAX_BATCHES": "2",
             },
-        ), patch.dict("backend.search.board_cooldown._UNTIL", {}, clear=True), patch(
-            "backend.search.seek.collect",
+        ), patch.dict("backend.search.ingestion.board_cooldown._UNTIL", {}, clear=True), patch(
+            "backend.search.ingestion.boards.seek.collect",
             return_value=[
                 dict(posting(1), source_platform="seek", description=""),
                 dict(
@@ -310,9 +311,9 @@ class AdaptiveTests(unittest.TestCase):
                 ),
             ],
         ) as cards, patch(
-            "backend.search.seek._request", return_value="html"
+            "backend.search.ingestion.boards.seek._request", return_value="html"
         ) as fetch, patch(
-            "backend.search.seek.description", return_value="Engineering work"
+            "backend.search.ingestion.boards.seek.description", return_value="Engineering work"
         ):
             rows = fetch_job_vacancies(
                 ["Engineer"], ["Sydney"], ["seek"], adaptive=True, posted_days_old=0
@@ -350,7 +351,7 @@ class AdaptiveTests(unittest.TestCase):
                 "JOBSPY_DESCRIPTION_CACHE_DIR": directory,
                 "JOB_COLLECTION_MAX_BATCHES": "2",
             },
-        ), patch.dict("backend.search.board_cooldown._UNTIL", {}, clear=True), patch(
+        ), patch.dict("backend.search.ingestion.board_cooldown._UNTIL", {}, clear=True), patch(
             "jobspy.scrape_jobs", side_effect=scrape
         ):
             rows = fetch_job_vacancies(
@@ -362,7 +363,7 @@ class AdaptiveTests(unittest.TestCase):
 
     @patch.object(adaptive, "RETRY_WAITS", (0, 0, 0))
     def test_seek_rate_limit_stops_subsequent_detail_requests(self):
-        from backend.search.seek import SeekError
+        from backend.search.ingestion.boards.seek import SeekError
 
         errors = []
         with tempfile.TemporaryDirectory() as directory, patch.dict(
@@ -372,14 +373,14 @@ class AdaptiveTests(unittest.TestCase):
                 "JOB_COLLECTION_CACHE_TTL_SECONDS": "0",
                 "JOBSPY_DESCRIPTION_CACHE_DIR": directory,
             },
-        ), patch.dict("backend.search.board_cooldown._UNTIL", {}, clear=True), patch(
-            "backend.search.seek.collect",
+        ), patch.dict("backend.search.ingestion.board_cooldown._UNTIL", {}, clear=True), patch(
+            "backend.search.ingestion.boards.seek.collect",
             return_value=[
                 dict(posting(i), source_platform="seek", description="")
                 for i in range(3)
             ],
         ), patch(
-            "backend.search.seek._request",
+            "backend.search.ingestion.boards.seek._request",
             side_effect=SeekError(
                 "SEEK is temporarily rate-limited. Retry later.", rate_limited=True
             ),
@@ -398,7 +399,7 @@ class AdaptiveTests(unittest.TestCase):
             self.assertTrue(any("rate-limited" in error for error in errors))
 
     def test_any_board_skips_fetching_a_job_kept_from_another_board(self):
-        from backend.search.collection import card_duplicate
+        from backend.search.ingestion.collection import card_duplicate
 
         indeed = dict(posting("indeed-1"), company="Acme Pty Ltd", title="Data Engineer")
         seek = [
@@ -515,8 +516,8 @@ class BackgroundDescriptionTests(unittest.TestCase):
         self.assertEqual(len(result), sum(calls))
 
     def test_card_already_found_on_another_board_is_not_fetched(self):
-        from backend.search import ingestion_log
-        from backend.search.collection import card_duplicate
+        from backend.search.ingestion import ingestion_log
+        from backend.search.ingestion.collection import card_duplicate
 
         indeed = dict(
             posting("indeed-1"),
@@ -565,7 +566,7 @@ class DescriptionRetryTests(unittest.TestCase):
     """Rate-limited or failed descriptions are retried before the search ends."""
 
     def collect(self, hydrate):
-        from backend.search import ingestion_log
+        from backend.search.ingestion import ingestion_log
 
         waited, log = [], ingestion_log.IngestionLog()
         cards = lambda stream, budget: (
@@ -632,7 +633,7 @@ class RetryFlagTests(unittest.TestCase):
         return [bool(job.get(adaptive.RETRY_FLAG)) for job in jobs]
 
     def test_rate_limit_flags_the_failed_and_skipped_jobs(self):
-        from backend.search.linkedin_details import RateLimited
+        from backend.search.ingestion.boards.linkedin_details import RateLimited
 
         def fetch(job):
             raise RateLimited()

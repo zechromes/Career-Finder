@@ -13,7 +13,8 @@ from langchain_core.documents import Document
 from backend import runs
 from backend.evaluation import orchestration
 from backend.profiles import service as profiles_service
-from backend.search import collection, retrieval
+from backend.search.ingestion import collection
+from backend.search.matching import retrieval
 from backend.search import service as search_service
 
 

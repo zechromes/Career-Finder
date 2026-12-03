@@ -3,7 +3,7 @@
 import unittest
 from datetime import date
 
-from backend.search.skill_years import (
+from backend.search.matching.skill_years import (
     candidate_skill_years,
     posting_skill_years,
     skill_adjustment,

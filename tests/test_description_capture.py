@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 from types import SimpleNamespace
 from langchain_core.documents import Document
 from langchain_core.runnables import RunnableLambda
-from backend.search.collection import _description_value, fetch_job_vacancies
+from backend.search.ingestion.collection import _description_value, fetch_job_vacancies
 from backend.schemas.evaluation import AssessmentOutput, RequirementSet
 from backend.evaluation.providers import evaluate_jobs
 

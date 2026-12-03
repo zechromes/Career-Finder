@@ -7,8 +7,9 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from backend.search import board_cooldown, google_jobs
-from backend.search.collection import fetch_job_vacancies
+from backend.search.ingestion import board_cooldown
+from backend.search.ingestion.boards import google_jobs
+from backend.search.ingestion.collection import fetch_job_vacancies
 
 
 def response(payload):

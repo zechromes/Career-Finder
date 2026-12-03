@@ -4,7 +4,7 @@ Independent implementation; no upstream code, database or AI pipeline is importe
 """
 
 from backend.observability import stage
-from backend.search.board_cooldown import RateLimitNotice
+from backend.search.ingestion.board_cooldown import RateLimitNotice
 import json
 import re
 import threading

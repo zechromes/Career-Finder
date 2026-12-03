@@ -8,12 +8,12 @@ from backend.evaluation.candidate_fit import (
     experience_context,
 )
 from backend import models
-from backend.search import rerank
-from backend.search.hyde import HYDE_PREFIX
-from backend.search.postings import _location_matches
-from backend.search.query_architect import KEYWORDS_PREFIX
-from backend.search.ranking import fusion_scores, reciprocal_rank_fusion
-from backend.search.shared_index import read_scope, corpus
+from backend.search.matching import rerank
+from backend.search.queries.hyde import HYDE_PREFIX
+from backend.search.ingestion.postings import _location_matches
+from backend.search.queries.query_architect import KEYWORDS_PREFIX
+from backend.search.matching.ranking import fusion_scores, reciprocal_rank_fusion
+from backend.search.matching.shared_index import read_scope, corpus
 
 # top_k=-1 ("Automatic"): small pools are evaluated whole, because similarity ranking missed
 # a third of the labeled strong matches at 100 on a 158-job pool; larger pools keep the top 100.
@@ -92,7 +92,7 @@ def retrieve_relevant_jobs(
         top_k = 0 if collection_count <= AUTO_ALL_UP_TO else AUTO_LARGE_POOL_TOP_K
 
     if description_years is None:
-        from backend.search.ranking import retrieval_weights
+        from backend.search.matching.ranking import retrieval_weights
 
         description_years = bool(retrieval_weights()["description_years"])
     years, early_career = (
@@ -191,7 +191,7 @@ def retrieve_relevant_jobs(
             # shortcut: only logged, not shown in the run; surface it if it fails often.
             print(f"Cross-encoder rerank skipped; keeping the hybrid order: {exc}")
     if dismissal_feedback:
-        from backend.search.preferences import prioritize_preferences
+        from backend.search.matching.preferences import prioritize_preferences
 
         relevant_docs = prioritize_preferences(relevant_docs, dismissal_feedback)
     if prioritize_level:
@@ -222,7 +222,7 @@ def retrieve_relevant_jobs(
     if top_k:
         relevant_docs = relevant_docs[:top_k]
     # Retrieval uses focused vectors; evaluation receives the unabridged posting.
-    from backend.search.collection import posting_text
+    from backend.search.ingestion.collection import posting_text
 
     scores = [score_of.get(id(document), 0.0) for document in relevant_docs]
     relevant_docs = copy.deepcopy(relevant_docs)

@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from backend.search import adzuna
-from backend.search.collection import _country_for_location, fetch_job_vacancies
+from backend.search.ingestion.boards import adzuna
+from backend.search.ingestion.collection import _country_for_location, fetch_job_vacancies
 
 
 def page(count, start=0):

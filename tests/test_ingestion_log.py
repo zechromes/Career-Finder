@@ -6,8 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
-from backend.search import ingestion_log
-from backend.search.collection import fetch_job_vacancies
+from backend.search.ingestion import ingestion_log
+from backend.search.ingestion.collection import fetch_job_vacancies
 
 
 def row(i, **extra):
@@ -35,7 +35,7 @@ class IngestionLogTests(unittest.TestCase):
                 "JOBSPY_DESCRIPTION_CACHE_DIR": directory,
                 "JOB_COLLECTION_MAX_BATCHES": "1",
             },
-        ), patch.dict("backend.search.board_cooldown._UNTIL", {}, clear=True), patch(
+        ), patch.dict("backend.search.ingestion.board_cooldown._UNTIL", {}, clear=True), patch(
             "jobspy.scrape_jobs", return_value=pd.DataFrame(rows)
         ), ingestion_log.recording(
             log
@@ -89,7 +89,7 @@ class IngestionLogTests(unittest.TestCase):
     def test_cache_hits_are_marked_and_searches_append(self):
         log = ingestion_log.IngestionLog()
         with patch(
-            "backend.search.collection.CollectionCache.collect",
+            "backend.search.ingestion.collection.CollectionCache.collect",
             return_value=([], True),
         ), ingestion_log.recording(log):
             fetch_job_vacancies(["Engineer"], ["Sydney"], ["indeed"], adaptive=True)

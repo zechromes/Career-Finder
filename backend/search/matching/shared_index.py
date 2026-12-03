@@ -13,7 +13,7 @@ import uuid
 
 from backend.models import EMBEDDING_MODEL
 from backend.paths import JOB_INDEX_DIR
-from backend.search.ranking import BM25Index
+from backend.search.matching.ranking import BM25Index
 
 _LOCK = threading.RLock()
 _CORPORA = OrderedDict()
@@ -34,7 +34,7 @@ def publish(documents, scope_dir, embeddings, should_cancel=None):
     """Add only new posting versions, then atomically publish a complete scope."""
     from langchain_chroma import Chroma
     from chromadb.config import Settings
-    from backend.search.collection import _job_key
+    from backend.search.ingestion.collection import _job_key
 
     cancelled = should_cancel or (lambda: False)
     if cancelled():

@@ -108,7 +108,7 @@ async def stream_search_progress(run_id: str, request: Request):
 
 def _result_row(run, key):
     """The saved result row a job key (apply URL or jobId) names, or None."""
-    from backend.search.preferences import action_key
+    from backend.search.matching.preferences import action_key
 
     return next(
         (
@@ -193,7 +193,7 @@ def job_actions(run_id, update=None):
                 ):
                     feedback.pop(update.key, None)
                 elif update.dismissal is not None:
-                    from backend.search.preferences import make_preference
+                    from backend.search.matching.preferences import make_preference
 
                     job = row_for(update.key)
                     if job is None:

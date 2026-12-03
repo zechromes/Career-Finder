@@ -35,7 +35,7 @@ independently. An [animated flowchart](images/application-workflow-flowchart.htm
 | Vue 3 + TypeScript, Pinia, Tailwind | Screens, preferences, results, job actions | `frontend/src/` |
 | FastAPI routers | Validate HTTP requests, delegate to handlers | `backend/app.py`, `backend/routers/` |
 | Profiles | PDF/OCR, profile extraction, saved profiles, tailored resume | `backend/profiles/` |
-| Search | Collection, filters, indexing, retrieval, ranking | `backend/search/` |
+| Search | Orchestration (`service.py`); collection and job boards (`ingestion/`, `ingestion/boards/`); query building (`queries/`); indexing, retrieval, filters, ranking (`matching/`) | `backend/search/` |
 | Evaluation | Shared requirements, providers, validation, retries | `backend/evaluation/` |
 | Run state | Workers, locks, cancellation, snapshots, retention | `backend/runs.py`, `backend/runs_api.py` |
 | Schemas | Pydantic contracts (source of `frontend/openapi.json`) | `backend/schemas/` |
@@ -103,10 +103,10 @@ has assessments, confirming a changed profile returns 409: start a new search in
 
 ## 3. Collection
 
-Code: [collection.py](../backend/search/collection.py), [adaptive.py](../backend/search/adaptive.py),
-[filters.py](../backend/search/filters.py), [seek.py](../backend/search/seek.py),
-[google_jobs.py](../backend/search/google_jobs.py), [locations.py](../backend/search/locations.py),
-[adzuna.py](../backend/search/adzuna.py), [postings.py](../backend/search/postings.py)
+Code: [collection.py](../backend/search/ingestion/collection.py), [adaptive.py](../backend/search/ingestion/adaptive.py),
+[filters.py](../backend/search/matching/filters.py), [seek.py](../backend/search/ingestion/boards/seek.py),
+[google_jobs.py](../backend/search/ingestion/boards/google_jobs.py), [locations.py](../backend/search/ingestion/locations.py),
+[adzuna.py](../backend/search/ingestion/boards/adzuna.py), [postings.py](../backend/search/ingestion/postings.py)
 (field parsing, age and location filters, deduplication).
 
 ### Boards
@@ -166,7 +166,7 @@ dropped. Direct Python/CLI callers keep fixed collection unless they pass `adapt
 
 ### Filters, deduplication, rate limits
 
-Location matching ([locations.py](../backend/search/locations.py)) normalizes
+Location matching ([locations.py](../backend/search/ingestion/locations.py)) normalizes
 state/country aliases, includes a curated set of Australian metro suburbs for
 capital-city searches, requires multiword places to match completely, and rejects
 explicit state/country conflicts. No geocoding. Work arrangement uses structured
@@ -198,13 +198,13 @@ or deduplication is counted by stage, reason and board in the run's
 `ingestion.json`, with a bounded sample (120 filtered, 60 description, 60 limit,
 50 duplicate; descriptions cut at 6,000 characters). It observes and never
 changes eligibility. Cache-hit searches record no drops. Code:
-[ingestion_log.py](../backend/search/ingestion_log.py).
+[ingestion_log.py](../backend/search/ingestion/ingestion_log.py).
 
 ## 4. Indexing and retrieval
 
-Code: [shared_index.py](../backend/search/shared_index.py), [ranking.py](../backend/search/ranking.py),
-[retrieval.py](../backend/search/retrieval.py), [hyde.py](../backend/search/hyde.py),
-[embedding_text.py](../backend/search/embedding_text.py).
+Code: [shared_index.py](../backend/search/matching/shared_index.py), [ranking.py](../backend/search/matching/ranking.py),
+[retrieval.py](../backend/search/matching/retrieval.py), [hyde.py](../backend/search/queries/hyde.py),
+[embedding_text.py](../backend/search/matching/embedding_text.py).
 
 **Index.** Postings are embedded with OpenAI `text-embedding-3-small` and stored in
 a shared Chroma index (`.cache/job_index/`, HNSW `ef_search=500`). Job text is the
@@ -212,14 +212,14 @@ title and description with recognized company-intro, benefits, legal and
 application sections removed (heading-based, so some boilerplate can remain);
 company and location stay in metadata, and the full posting is restored for
 evaluation. The full description is stored once in metadata (`job_description`);
-the evaluation text is rebuilt from it ([`posting_text`](../backend/search/collection.py)).
+the evaluation text is rebuilt from it ([`posting_text`](../backend/search/ingestion/collection.py)).
 Records also carry rule-based, normalized fields for `where` filters
-([`vector_record`](../backend/search/collection.py)): `seniority_level` (the Seniority
+([`vector_record`](../backend/search/ingestion/collection.py)): `seniority_level` (the Seniority
 filter's title words: graduate, entry, junior, mid, senior or unknown; mixed titles are
 unknown), `min_years_exp` (largest stated requirement, -1 if none), `skill_years` (a JSON
 string of years stated per skill phrase, for example `{"aged care": 2}`; read only by the
-Playground's per-skill years rule, [`skill_years`](../backend/search/skill_years.py)), `city` and `country`
-(lowercase, [`locations.place`](../backend/search/locations.py): a recognized AU city
+Playground's per-skill years rule, [`skill_years`](../backend/search/matching/skill_years.py)), `city` and `country`
+(lowercase, [`locations.place`](../backend/search/ingestion/locations.py): a recognized AU city
 named anywhere wins, so "Osborne Park, Perth WA" is perth; otherwise the first location
 part without state, country or postcode; the country only when stated or implied by an AU
 state or city, and empty when the last part is unrecognized, as in "Perth, Scotland"),
@@ -272,8 +272,8 @@ The candidate window is 3 × K (floor 50), or the whole pool when needed. RRF
 values are orderings, not probabilities.
 
 **Real searches** run the Playground's Pre-Retrieval → Retrieval → Post-Retrieval
-([metadata_filter.py](../backend/search/metadata_filter.py),
-[post_retrieval.py](../backend/search/post_retrieval.py)):
+([metadata_filter.py](../backend/search/matching/metadata_filter.py),
+[post_retrieval.py](../backend/search/matching/post_retrieval.py)):
 
 1. *Pre-Retrieval*: the locations, work arrangement and posting age become a hard
    Chroma `where`, ANDed with the search's version scope; unknown values keep a job.
@@ -407,7 +407,7 @@ normalized posting URL (≤ 10,000 keys per owner). The browser keeps pending ed
 in localStorage and retries on reopen; a stale sync response cannot overwrite a
 newer edit.
 
-**Dismissal preferences** ([preferences.py](../backend/search/preferences.py)).
+**Dismissal preferences** ([preferences.py](../backend/search/matching/preferences.py)).
 Dismiss takes an optional reason; it affects only the ordering of *future*
 shortlists, never fit verdicts, prompts or the shared index.
 
@@ -623,10 +623,10 @@ passed forward as soft signals. The per-job preview runs the same `where` in an 
 Chroma over Ingestion's `vector_record` metadata. Retrieval passes the `where` to
 `retrieve_relevant_jobs`, so dense search and the BM25 corpus cover only eligible jobs, while
 its metrics still count the whole collected pool. Playground only: a shared-index scope with
-a `where` is refused ([metadata_filter.py](../backend/search/metadata_filter.py)). **Retrieval** ranks the Ingestion jobs against the
+a `where` is refused ([metadata_filter.py](../backend/search/matching/metadata_filter.py)). **Retrieval** ranks the Ingestion jobs against the
 Upload profile in a throwaway index with the same fusion as a search, using the queries from
 Pre-Retrieval › B. Those come from the playground-only **query architect**
-([query_architect.py](../backend/search/query_architect.py)), which replaces the playground's
+([query_architect.py](../backend/search/queries/query_architect.py)), which replaces the playground's
 earlier query families, experiments and role ads. One cached model call (the profile model,
 sent career level, relevant years, target roles as `preferred_domains`, skills and entry
 evidence, never the resume text or name) returns, for any industry, `hyde_ads` (2–3
@@ -639,7 +639,7 @@ literal word matching would drop the foundational skills it asks for. Ads are se
 densely (`Job ad: `), groups densely and by BM25, keyword lines by BM25 only (`Keywords: `).
 Each family gets a third of the weight, split evenly (untuned). A failed call is a 502, never
 a fallback. Real searches still use `retrieval_query_weights`. **Post-Retrieval**
-(`POST /api/playground/post-retrieval`, [post_retrieval.py](../backend/search/post_retrieval.py))
+(`POST /api/playground/post-retrieval`, [post_retrieval.py](../backend/search/matching/post_retrieval.py))
 takes Retrieval's ranked list and the jobs (rebuilding their indexed metadata with
 `vector_record`, no new search) plus `career_level` and `relevant_years_experience` from
 Pre-Retrieval › A, never re-derived. Steps: (1) deduplicate by URL or title/company/location;

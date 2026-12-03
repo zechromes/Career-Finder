@@ -19,8 +19,8 @@ from backend.evaluation.candidate_fit import (
     experience_context,
     posting_exceeds_candidate_level,
 )
-from backend.search import rerank
-from backend.search.embedding_text import job_embedding_text, profile_embedding_text
+from backend.search.matching import rerank
+from backend.search.matching.embedding_text import job_embedding_text, profile_embedding_text
 from scripts.measure_matching import measure
 
 # Fixed before looking at results; the others show sensitivity, not a tuned choice.
