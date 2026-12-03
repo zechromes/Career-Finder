@@ -167,7 +167,7 @@ async def upload_resume(
     """Upload a PDF resume and start reading its candidate profile.
 
     Checks the document is a resume and fills the structured schema
-    (docs/Resume_extraction_structure.md) in parallel, before creating a workspace.
+    (docs/prompts/Resume_extraction_structure.md) in parallel, before creating a workspace.
     There is no detached extraction task. Read `GET /api/searches/{run_id}` after
     this response for the extracted profile or recorded extraction error.
 

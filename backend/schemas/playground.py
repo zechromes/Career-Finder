@@ -43,7 +43,7 @@ class UploadPlayground(BaseModel):
     latency: Latency
     # The model that read the resume.
     model: str
-    # The structured pipeline's raw output (docs/Resume_extraction_structure.md); null otherwise.
+    # The structured pipeline's raw output (docs/prompts/Resume_extraction_structure.md); null otherwise.
     structured: dict | None = None
 
 

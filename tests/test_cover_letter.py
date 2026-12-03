@@ -71,17 +71,26 @@ DRAFT = {
 }
 
 
+def letter_prompt(llm):
+    """The letter call's system and user messages, joined; checks the roles and their split."""
+    (system_role, system), (user_role, user) = llm.with_structured_output.return_value.invoke.call_args.args[0]
+    assert (system_role, user_role) == ("system", "human")
+    assert "senior recruitment manager" in system and "<example_input>" not in system
+    assert "{{" not in user and user.index("<example_output>") < user.index("ORIGINAL RESUME:\n" + RESUME[:10])
+    return system + user
+
+
 class CoverLetterTests(unittest.TestCase):
     def test_prompt_follows_the_guide_without_naming_it(self):
         llm = fake_llm(DRAFT)
         with patch("backend.models.evaluation_llm", return_value=llm) as create:
             letter = cover_letter.generate({"source_text": RESUME}, JOB)
         create.assert_called_once_with("claude")
-        prompt = llm.with_structured_output.return_value.invoke.call_args.args[0]
+        prompt = letter_prompt(llm)
         self.assertIn("40 million rows", prompt)
         self.assertIn("- [not_met] Kubernetes", prompt)
         self.assertIn("3 to 5 most important selection criteria", prompt)
-        self.assertIn("Never mention\n  salary", prompt)
+        self.assertIn("Never mention salary", prompt)
         self.assertNotIn("UNSW", prompt)
         # A generic greeting is replaced and signed off "faithfully"; markup and personal
         # details are removed; a figure in neither the resume nor the posting is flagged.
@@ -101,7 +110,7 @@ class CoverLetterTests(unittest.TestCase):
         research_prompt = llm.bind_tools.return_value.invoke.call_args.args[0]
         self.assertIn("Example Co", research_prompt)
         self.assertNotIn("40 million rows", research_prompt)
-        prompt = llm.with_structured_output.return_value.invoke.call_args.args[0]
+        prompt = letter_prompt(llm)
         self.assertIn("COMPANY RESEARCH (from a web search):\n- Example Co runs a streaming data platform", prompt)
         self.assertEqual(letter["sources"], ["https://example.test/about"])
         # A figure taken from the research is not flagged as unverified.
@@ -112,7 +121,7 @@ class CoverLetterTests(unittest.TestCase):
         llm.bind_tools.return_value.invoke.side_effect = RuntimeError("web search is disabled")
         with patch("backend.models.evaluation_llm", return_value=llm):
             letter = cover_letter.generate({"source_text": RESUME}, JOB)
-        prompt = llm.with_structured_output.return_value.invoke.call_args.args[0]
+        prompt = letter_prompt(llm)
         self.assertIn("None available; use the posting only.", prompt)
         self.assertEqual(letter["sources"], [])
         self.assertEqual(letter["name"], "Sam Example")

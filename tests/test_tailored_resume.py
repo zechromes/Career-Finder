@@ -75,7 +75,14 @@ class TailoredResumeTests(unittest.TestCase):
         with patch("backend.models.evaluation_llm", return_value=llm) as create:
             resume = tailoring.generate({"source_text": RESUME}, JOB)
         create.assert_called_once_with("claude")
-        prompt = llm.with_structured_output.return_value.invoke.call_args.args[0]
+        (system_role, system), (user_role, user) = llm.with_structured_output.return_value.invoke.call_args.args[0]
+        self.assertEqual((system_role, user_role), ("system", "human"))
+        # The recruiter role and rules are the system prompt; the example then this job are the user prompt.
+        self.assertIn("senior recruitment manager", system)
+        self.assertNotIn("<example_input>", system)
+        self.assertLess(user.index("<example_output>"), user.index("40 million rows"))
+        self.assertNotIn("{{", user)
+        prompt = system + user
         self.assertIn("40 million rows", prompt)
         self.assertIn("- [not_met] Kubernetes", prompt)
         self.assertIn("Never add, estimate or inflate", prompt)

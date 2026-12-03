@@ -1,5 +1,5 @@
 """Structured resume intake, used by real uploads: one call fills the RAG schema in
-docs/Resume_extraction_structure.md, then code maps it onto ResumeProfile so the later
+docs/prompts/Resume_extraction_structure.md, then code maps it onto ResumeProfile so the later
 stages and the upload check keep working.
 """
 
@@ -13,7 +13,7 @@ from backend.paths import PROJECT_ROOT
 from backend.profiles import extraction, upload
 from backend.schemas.resume import EntryEvidence, ResumeProfile, ResumeSection, StructuredResume
 
-PROMPT_FILE = PROJECT_ROOT / "docs" / "Resume_extraction_structure.md"
+PROMPT_FILE = PROJECT_ROOT / "docs" / "prompts" / "Resume_extraction_structure.md"
 MONTHS = "January February March April May June July August September October November December".split()
 # The old profile's evidence types and career levels are narrower than the new schema's.
 TYPES = {"competition": "hackathon", "volunteer": "other", "freelance": "job"}

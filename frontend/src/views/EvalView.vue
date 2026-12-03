@@ -520,7 +520,7 @@ async function runGeneration() {
             dates.
           </template>
           <template v-else>
-            One call fills the schema in docs/Resume_extraction_structure.md (filters, retrieval,
+            One call fills the schema in docs/prompts/Resume_extraction_structure.md (filters, retrieval,
             evaluation context); it is mapped onto the profile so later stages still run.
           </template>
           Leave the model empty for the configured one, or try another: claude-* models use your

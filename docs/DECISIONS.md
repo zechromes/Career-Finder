@@ -118,7 +118,7 @@ reached"). `JOB_COLLECTION_MAX_SECONDS` (default 300, max 3600). Searches may ke
 than before; effect on pool size unmeasured. *Current.*
 
 **20 Nov — Structured posting metadata in the playground only.** At the user's request,
-per [Job_ingestion_extract.md](Job_ingestion_extract.md). Kept out of real searches until
+per [Job_ingestion_extract.md](prompts/Job_ingestion_extract.md). Kept out of real searches until
 its `embed_text` is compared with the current cleaned description on labeled pools.
 Deviations from the spec: no skill vocabulary yet (free snake_case IDs, `unmapped_skills`
 empty); the model gives the closing date in local time and code converts it to UTC;

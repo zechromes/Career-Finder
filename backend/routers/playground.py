@@ -66,7 +66,7 @@ async def upload_stage(
     # An OpenAI model ID to compare against the configured upload model.
     model: str | None = Form(None, pattern=MODEL_ID.pattern),
     # "fast" splits sections in code and reads them in parallel into the same schema.
-    # "structured" fills the RAG schema in docs/Resume_extraction_structure.md in one call,
+    # "structured" fills the RAG schema in docs/prompts/Resume_extraction_structure.md in one call,
     # as real uploads do.
     pipeline: Literal["fast", "structured"] = Form("structured"),
 ):

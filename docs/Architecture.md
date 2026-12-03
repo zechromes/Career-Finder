@@ -55,7 +55,7 @@ content: at most 5 MB and 1–20 pages; encrypted, unreadable and oversized-page
 are rejected. Text is extracted locally; scanned pages use Tesseract OCR locally
 (`OCR_LANGUAGES`). Two OpenAI calls then run in parallel: a resume check
 (`OPENAI_RESUME_CHECK_MODEL`, default `gpt-4o-mini`) and one structured request that fills
-the schema in [Resume_extraction_structure.md](Resume_extraction_structure.md): filters,
+the schema in [Resume_extraction_structure.md](prompts/Resume_extraction_structure.md): filters,
 retrieval and evaluation context (`OPENAI_UPLOAD_MODEL`, default `claude-haiku-5-5` with
 reasoning off, using the Anthropic key from Settings). That file holds the whole prompt:
 the rules and schema above `### EXAMPLE` are the system message; the one-shot example
@@ -434,7 +434,10 @@ are logged after the action is saved. Nothing deletes these folders automaticall
 [TailoredResume.vue](../frontend/src/components/TailoredResume.vue)).
 `POST /api/searches/{id}/tailored-resume {key}` makes one Claude call
 (`CLAUDE_EVALUATION_MODEL`, strict schema) that selects, orders and rewords the
-uploaded resume for that posting without adding facts. Skills and figures not
+uploaded resume for that posting without adding facts. The prompt lives in
+[Resume_tailoring_prompt.md](prompts/Resume_tailoring_prompt.md): the recruiter role and
+rules before `### EXAMPLE` are the system prompt; the one-shot example and the
+job/resume input are the user prompt. Skills and figures not
 found in the resume text are flagged "Check before sending"; requirements the
 resume doesn't show are listed apart. The call runs outside the run lock; the
 result is saved as `tailored_resume` on the job row and survives retries. Layout
@@ -447,8 +450,9 @@ Download PDF prints only the sheet with zero page margins.
 researches the company with Anthropic's server-side web search (up to 5 searches;
 only the company, title and a 2,000-character posting excerpt are sent, never the
 resume) and returns 3–6 facts with their cited URLs. If it fails, the letter is
-written from the posting alone. The second call, like the tailored resume, writes a
-one-page letter: sender, date, recipient and subject (a contact person or reference
+written from the posting alone. The second call, like the tailored resume, takes its
+system and user prompts from [Cover_letter_prompt.md](prompts/Cover_letter_prompt.md)
+and writes a one-page letter: sender, date, recipient and subject (a contact person or reference
 number only when the posting gives one), "Dear Recruitment Manager" otherwise, an
 opening on why this company that names one or two researched facts, 2–3 paragraphs
 matching 3–5 key criteria with resume evidence and how it carries over to the

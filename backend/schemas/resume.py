@@ -181,7 +181,7 @@ class ResumeProfile(ExtractedProfile):
     source_text: str = ""
 
 
-# Structured pipeline (playground): the schema in docs/Resume_extraction_structure.md.
+# Structured pipeline (playground): the schema in docs/prompts/Resume_extraction_structure.md.
 Month = str | None  # "YYYY-MM", "present" (end only) or null; the prompt sets the format.
 
 
