@@ -1,0 +1,59 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Career Tracker — playground pipeline (black box)</title>
+<style>
+:root{color-scheme:light;--ink:#172f40;--muted:#5c7281;--green:#087f72;--amber:#b86512}*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--ink);background:#f1f5f7}main{max-width:1480px;margin:auto;padding:22px 30px}header{display:flex;justify-content:space-between;align-items:center}h1{font-size:26px;letter-spacing:-.8px;margin:0}header p{color:var(--muted);margin:3px 0 0;font-size:13px}.stamp{font-size:11px;border:1px solid #c6d8d6;border-radius:20px;padding:5px 12px;color:var(--green)}
+.caption{margin:18px 0 0;background:#143b44;border-radius:12px;padding:15px 20px;display:grid;grid-template-columns:230px 1fr;gap:20px;color:white;min-height:91px}.caption strong{font-size:18px}.caption p{margin:0;color:#d6e9e8;font-size:14px}
+.viewport{background:#fff;border:1px solid #d7e2e6;border-radius:12px;margin-top:14px;overflow:auto;padding:22px 18px}
+.row{display:grid;grid-template-columns:repeat(7,minmax(170px,1fr));gap:26px;min-width:1300px}
+.stage{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:8px;cursor:pointer;border:1.5px solid #b8cbd4;border-radius:12px;padding:12px;background:#f8fbfc;position:relative}
+.stage:not(:last-child)::after{content:"";position:absolute;right:-24px;top:50%;width:20px;border-top:2px solid #a7bbc5}
+.stage:not(:last-child)::before{content:"";position:absolute;right:-25px;top:calc(50% - 5px);border:5px solid transparent;border-left:7px solid #a7bbc5;border-right:0}
+.stage:focus-visible{outline:3px solid #264dcb;outline-offset:3px}.stage.active{background:#e3f7f1;border:3px solid var(--green);padding:10.5px}.stage.active::after{border-color:var(--green)}.stage.active::before{border-left-color:var(--green)}.row .stage.side::after,.row .stage.side::before{display:none}.stage.reuse{border-color:var(--amber);border-style:dashed}
+.num{font-size:10px;font-weight:700;letter-spacing:1.4px;color:#537483}.stage.active .num{color:var(--green)}.name{font-weight:650;font-size:17px;line-height:1.2}.ep{font:11px ui-monospace,monospace;color:var(--muted)}
+.part{border-radius:8px;padding:7px 9px;font-size:12px;line-height:1.4}.part b{display:block;font-size:9.5px;letter-spacing:1.3px;color:var(--muted)}
+.in,.out{background:#fff;border:1px solid #cfdde3;clip-path:polygon(6% 0,100% 0,94% 100%,0 100%);padding:7px 14px}.method{background:#eef4f6;border:1px solid #b8cbd4}.uses{font-size:11px;color:#9a5717}
+.controls{display:flex;align-items:center;gap:10px;margin-top:14px}button.ctl{font:inherit;cursor:pointer;border:1px solid #bdcfd6;background:white;color:var(--ink);border-radius:8px;padding:8px 16px;font-size:13px}button.ctl:focus-visible,input:focus-visible{outline:3px solid #285bc0;outline-offset:3px}#play{background:var(--green);color:white;border:0;min-width:84px}input{flex:1;accent-color:var(--green);min-width:40px}#count{min-width:58px;font-size:12px}
+.legend{display:flex;gap:25px;font-size:12px;color:var(--muted);margin-top:12px}.legend i{display:inline-block;width:27px;border-top:2px solid #9fb6c3;vertical-align:middle;margin-right:6px}.legend .loop{border-top:2px dashed #b86512}.legend .active{border-color:var(--green)}footer{font-size:11px;color:var(--muted);margin-top:12px}
+@media(max-width:700px){main{padding:15px}.stamp{display:none}.caption{grid-template-columns:1fr;gap:7px}.controls{flex-wrap:wrap}.controls input{flex-basis:100%;order:2}.legend{flex-wrap:wrap;gap:8px 20px}h1{font-size:23px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body><main>
+<header><div><h1>Career Tracker · playground pipeline</h1><p>Each stage as a black box: input → method → output. Select a stage to inspect it.</p></div><span class="stamp">Code reviewed · 27 November 2026</span></header>
+<section class="caption" aria-live="polite" aria-label="Current stage"><strong id="stageTitle"></strong><p id="stageText"></p></section>
+<div class="viewport" tabindex="0" aria-label="Pipeline stages; scroll horizontally on smaller screens"><div class="row" id="row"></div></div>
+<div class="controls"><button class="ctl" id="prev" aria-label="Previous stage">← Previous</button><button class="ctl" id="play">Pause</button><button class="ctl" id="next" aria-label="Next stage">Next →</button><input id="seek" type="range" min="0" max="6" value="0" aria-label="Pipeline stage"><span id="count"></span></div>
+<div class="legend"><span><i></i>Output feeds the next stage</span><span><i class="active"></i>Selected stage</span><span><i class="loop"></i>Earlier output reused by the selected stage</span></div>
+<footer>Playground at /eval: each stage runs alone, nothing is saved and real searches are untouched. No private data or network requests.</footer>
+</main>
+<script>
+// [id, number, name, endpoint, input, method, output, reused stage ids, caption]
+const stages=[
+['upload','01','Upload','POST /upload','PDF resume; pipeline: current, fast or structured','Local text, OCR for image-only pages; one profile-model extraction call; check against the resume’s own text','ResumeProfile + UploadCheck: suggested roles, career level, relevant years',[],'Reads the PDF into a profile as a real upload does, then checks every entry against the resume text.'],
+['ingestion','02','Ingestion','POST /ingestion','Preferences: target roles (from Upload), locations, boards, work type, posting age','Live board collection, cache bypassed; filter, deduplicate, record drops; vector_record per kept job','Kept jobs + Vector DB records (focused text, Chroma metadata); dropped jobs with stage and reason',['upload'],'Collects live and shows exactly what a search would index, plus every dropped job and why.'],
+['prefilter','03A','Hard pre-filter','POST /pre-filter','Profile, locations, work type, posting age + Vector DB metadata','Normalize the user side with ingestion rules; Chroma where with unknown values kept and same-country remote jobs passing; no model call','Chroma where + kept/dropped per job; years and target seniority as soft signals',['upload','ingestion'],'Only non-negotiable preferences filter. A job is dropped only for a stated mismatch; seniority and years never filter.'],
+['queries','03B','Search queries','POST /queries','Profile + target roles','Query architect: one cached model call; code enforces counts and years limits','Weighted queries: job ads, skill groups, keyword lines',['upload'],'Runs alongside 03A; both feed Retrieval. Ads are searched densely, skill groups densely and by BM25, keyword lines by BM25 only. A failed call is an error, never a fallback.'],
+['retrieval','04','Retrieval','POST /retrieval','Ingestion jobs + weighted queries + where + profile','Throwaway Chroma index; dense and BM25 over eligible jobs only; weighted reciprocal rank fusion','Every eligible job ranked with its fused RRF score',['upload','ingestion','prefilter','queries'],'Hybrid search alone: no rerank and no seniority step. Dense and BM25 search the same eligible pool.'],
+['post','05','Post-Retrieval','POST /post-retrieval','Ranked list + jobs + career level and relevant years from 03A','Deduplicate; seniority multiplier; cap rerank pool; cross-encoder or normalized RRF; final = rerank × seniority (+ per-skill years score); cut top_k','Shortlist with full postings, rank move and the scores behind it',['ingestion','prefilter'],'A six-step funnel over Retrieval’s list; each job shows how far it moved and why.'],
+['generation','06','Generation','POST /generation','Shortlist + profile + chosen models (Gemini, Claude, GPT, local Ollama)','One shared requirement extraction per posting; each model assesses in parallel; failures reported, never a verdict','Per job and model: fit category, rationale, missing skills, or an error',['upload'],'Every model judges the same extracted requirements, so their verdicts can be compared side by side.'],
+];
+const row=document.getElementById('row'),seek=document.getElementById('seek'),play=document.getElementById('play');
+const cards=stages.map(([id,num,name,ep,input,method,output],i)=>{
+  const b=document.createElement('button');b.className=id==='prefilter'?'stage side':'stage';b.dataset.id=id;
+  b.innerHTML=`<span class="num">${num}</span><span class="name">${name}</span><span class="ep">${ep}</span>`+
+    `<span class="part in"><b>INPUT</b>${input}</span><span class="part method"><b>METHOD</b>${method}</span><span class="part out"><b>OUTPUT</b>${output}</span>`;
+  b.onclick=()=>{stop();show(i)};row.append(b);return b});
+let current=0,timer=null;
+function show(i){
+  current=(i+stages.length)%stages.length;const s=stages[current];
+  cards.forEach((c,k)=>{c.classList.toggle('active',k===current);c.classList.toggle('reuse',s[7].includes(stages[k][0]));c.setAttribute('aria-pressed',k===current)});
+  const reused=s[7].map(id=>stages.find(x=>x[0]===id)[2]).join(', ');
+  document.getElementById('stageTitle').textContent=`${s[1]} · ${s[2]}`;
+  document.getElementById('stageText').textContent=s[8]+(reused?` Reuses: ${reused}.`:'');
+  seek.value=current;document.getElementById('count').textContent=`${current+1} / ${stages.length}`;
+}
+function stop(){clearInterval(timer);timer=null;play.textContent='Play'}
+function start(){timer=setInterval(()=>show(current+1),3200);play.textContent='Pause'}
+play.onclick=()=>timer?stop():start();
+document.getElementById('prev').onclick=()=>{stop();show(current-1)};
+document.getElementById('next').onclick=()=>{stop();show(current+1)};
+seek.oninput=()=>{stop();show(+seek.value)};
+show(0);if(!matchMedia('(prefers-reduced-motion: reduce)').matches)start();else stop();
+</script></body></html>

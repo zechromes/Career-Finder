@@ -8,17 +8,33 @@ const resume = {
   name: 'Sam Example',
   headline: 'Data Engineer',
   contact: ['sam@example.test', 'linkedin.com/in/sam', 'Sydney'],
-  profile_points: ['Built Python ETL pipelines at Acme', 'Led code reviews'],
+  summary:
+    'Data engineer with two years of experience building reliable data pipelines in retail analytics.',
   skills: ['Python', 'Airflow'],
   sections: [
     {
       title: 'Relevant Experience',
       entries: [
         { heading: 'Data Engineer, Acme', dates: '2023 - Present', bullets: ['Built ETL'] },
-        { heading: 'Analyst', organization: 'Beta', location: 'Remote', dates: 'Mar 2021 - Dec 2021', bullets: ['Wrote SQL'] },
+        {
+          heading: 'Analyst',
+          organization: 'Beta',
+          location: 'Remote',
+          dates: 'Mar 2021 - Dec 2021',
+          bullets: ['Wrote SQL'],
+        },
       ],
     },
-    { title: 'Referees', entries: [{ heading: 'Jo Lee', organization: 'Acme', bullets: ['Contact details available upon request'] }] },
+    {
+      title: 'Referees',
+      entries: [
+        {
+          heading: 'Jo Lee',
+          organization: 'Acme',
+          bullets: ['Contact details available upon request'],
+        },
+      ],
+    },
   ],
   gaps: ['Kubernetes'],
   unverified: ['Cut costs by 30%.'],
@@ -36,14 +52,14 @@ it('shows a saved resume with what to check and what is missing', () => {
   })
   const preview = wrapper.get('#tailored-resume-print')
   expect(preview.text()).toContain('Sam Example')
-  // The guide's order: Career Profile, sections, Technical Skills, then Referees last.
+  // The guide's order: Professional Summary, sections, Technical Skills, then Referees last.
   expect(preview.findAll('h4').map((heading) => heading.text())).toEqual([
-    'Career Profile',
+    'Professional Summary',
     'Relevant Experience',
     'Technical Skills',
     'Referees',
   ])
-  expect(preview.findAll('ul')[0].findAll('li').map((li) => li.text())).toEqual(resume.profile_points)
+  expect(preview.get('h4 + p').text()).toBe(resume.summary)
   expect(preview.text()).toContain('Python, Airflow')
   expect(preview.text()).toContain('sam@example.test | linkedin.com/in/sam | Sydney')
   expect(preview.findAll('a').map((link) => link.attributes('href'))).toEqual([
@@ -61,8 +77,29 @@ it('shows a saved resume with what to check and what is missing', () => {
   expect(preview.text()).not.toContain('Kubernetes')
   expect(wrapper.text()).toContain('Check before sending')
   expect(wrapper.text()).toContain('Cut costs by 30%.')
-  expect(wrapper.get('[aria-label="Requirements not shown on your resume"]').text()).toBe('Kubernetes')
+  expect(wrapper.get('[aria-label="Requirements not shown on your resume"]').text()).toBe(
+    'Kubernetes',
+  )
   expect(wrapper.find('button').text()).toBe('Regenerate')
+})
+
+it('still shows the bullet points of a resume saved before the summary paragraph', () => {
+  const old = {
+    ...resume,
+    summary: '',
+    profile_points: ['Built ETL pipelines at Acme', 'Led code reviews'],
+  }
+  const wrapper = mount(TailoredResume, {
+    props: { job: { ...job, tailored_resume: old } as any, runId: 'run1' },
+  })
+  const preview = wrapper.get('#tailored-resume-print')
+  expect(preview.findAll('h4')[0].text()).toBe('Professional Summary')
+  expect(
+    preview
+      .findAll('ul')[0]
+      .findAll('li')
+      .map((li) => li.text()),
+  ).toEqual(old.profile_points)
 })
 
 it('generates a resume for this job and copies it as text', async () => {
@@ -79,10 +116,13 @@ it('generates a resume for this job and copies it as text', async () => {
     expect.objectContaining({ method: 'POST', body: JSON.stringify({ key: job.apply_url }) }),
   )
   expect(wrapper.get('#tailored-resume-print').text()).toContain('Sam Example')
-  await wrapper.findAll('button').find((item) => item.text() === 'Copy text')!.trigger('click')
+  await wrapper
+    .findAll('button')
+    .find((item) => item.text() === 'Copy text')!
+    .trigger('click')
   await flushPromises()
   const text = writeText.mock.calls[0][0]
-  expect(text).toContain('CAREER PROFILE\n• Built Python ETL pipelines at Acme\n• Led code reviews')
+  expect(text).toContain(`PROFESSIONAL SUMMARY\n${resume.summary}`)
   expect(text).toContain('RELEVANT EXPERIENCE\nData Engineer, Acme | 2023 - Present\n• Built ETL')
   expect(text).toContain('Analyst | Mar 2021 - Dec 2021\nBeta, Remote\n• Wrote SQL')
   // Technical Skills comes before Referees, which closes the resume.
@@ -93,7 +133,13 @@ it('generates a resume for this job and copies it as text', async () => {
 it('shows the server error when generation fails', async () => {
   vi.stubGlobal(
     'fetch',
-    vi.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({ detail: 'Key rejected' }) }),
+    vi
+      .fn()
+      .mockResolvedValue({
+        ok: false,
+        status: 503,
+        json: async () => ({ detail: 'Key rejected' }),
+      }),
   )
   const wrapper = mount(TailoredResume, { props: { job: job as any, runId: 'run1' } })
   await wrapper.get('button').trigger('click')
@@ -116,7 +162,10 @@ it('prints only the resume, with no browser header room and its own title, then 
   })
   // A print-only copy sits directly under <body>, outside the app.
   expect(document.querySelector('body > .resume-print-root')?.textContent).toContain('Sam Example')
-  await wrapper.findAll('button').find((item) => item.text() === 'Download PDF')!.trigger('click')
+  await wrapper
+    .findAll('button')
+    .find((item) => item.text() === 'Download PDF')!
+    .trigger('click')
   expect(print).toHaveBeenCalledOnce()
   window.dispatchEvent(new Event('afterprint'))
   expect(document.title).toBe('Career Finder')

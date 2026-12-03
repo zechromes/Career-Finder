@@ -3,7 +3,7 @@ import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 async function upload(page: Page, scenario = '') {
   await page.goto('/' + scenario)
-  await expect(page.getByText('Profile extraction · Powered by OpenAI')).toBeVisible()
+  await expect(page.getByText('Profile extraction · Powered by Claude')).toBeVisible()
   await page.locator('input[type=file]').setInputFiles({
     name: 'resume.pdf',
     mimeType: 'application/pdf',
@@ -99,7 +99,7 @@ test('job sources only offer supported general boards', async ({ page }) => {
 
 test('profile extraction is powered by OpenAI without a model selector', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByText('Profile extraction · Powered by OpenAI')).toBeVisible()
+  await expect(page.getByText('Profile extraction · Powered by Claude')).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Profile model' })).toHaveCount(0)
 })
 
@@ -161,7 +161,7 @@ test('a model skipped as unavailable is reported with the results', async ({ pag
   await expect(page.getByRole('heading', { name: 'Some models were skipped' })).toBeHidden()
   await notices.click()
   await expect(page.getByRole('heading', { name: 'Some models were skipped' })).toBeVisible()
-  await expect(page.getByText('Google Gemini · gemini-4-argon was skipped')).toBeVisible()
+  await expect(page.getByText('Google Gemini · gemini-4-hydrogen was skipped')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Retry skipped models' })).toBeEnabled()
 })
 
@@ -247,16 +247,10 @@ test('timeline navigation preserves search edits and limits new uploads to resul
   await expect(page.getByRole('heading', { name: 'Your job matches' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Upload new resume', exact: true })).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveCount(0)
-  await page
-    .getByRole('combobox', { name: 'Semantic shortlist size', exact: true })
-    .selectOption('15')
+  // The shortlist is fixed (top 50 of a 150-job rerank pool), so there is no size to pick.
+  await expect(page.getByRole('combobox', { name: 'Semantic shortlist size' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Explore results', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Your job matches' })).toBeVisible()
-  await page.getByRole('button', { name: 'Review your profile', exact: true }).click()
-  await expect(
-    page.getByRole('combobox', { name: 'Semantic shortlist size', exact: true }),
-  ).toHaveValue('15')
-  await page.getByRole('button', { name: 'Explore results', exact: true }).click()
   await page.getByRole('button', { name: 'Upload new resume', exact: true }).click()
   await expect(page).toHaveURL(/\/$/)
   await expect(page.getByRole('button', { name: 'Upload and extract profile' })).toBeVisible()
@@ -277,7 +271,7 @@ test('unified results open full details for not recommended jobs and survive rel
         jobId: 'excluded-job',
         title: 'Senior Architect',
         fit_category: 'not_suitable',
-        score: 20,
+        score: 2,
         mismatch_reason: 'Requires ten years of leadership',
         job_description: 'Full posting: lead the architecture team. <script>unsafe()</script>',
         requirement_verdicts: [
@@ -302,7 +296,7 @@ test('unified results open full details for not recommended jobs and survive rel
   await expect(page).toHaveURL(/\/job\?job=excluded-job/)
   await expect(page.getByRole('heading', { name: 'Job details', exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Overall assessment', exact: true })).toBeVisible()
-  await expect(page.getByText('20 / 100', { exact: false }).first()).toBeVisible()
+  await expect(page.getByText('2 / 10', { exact: false }).first()).toBeVisible()
   await expect(page.getByText('Date posted', { exact: true })).toBeVisible()
   await expect(page.locator('.job-card')).toHaveCount(0)
   await expect(
@@ -353,13 +347,13 @@ test('automatic evaluations show model comparison with readable evidence on mobi
     const saved = JSON.parse(localStorage.getItem('career-demo-run')!)
     const job = saved.run.recommendations[0]
     job.assessment_summary =
-      '2/3 models complete; 1/2 completed verdicts agree. Provisional average: 73/100. Not a final verdict or confidence estimate.'
+      '2/3 models complete; 1/2 completed verdicts agree. Provisional average: 7.3/10. Not a final verdict or confidence estimate.'
     job.model_evaluations = {
       claude: {
         status: 'complete',
         provider: 'claude',
         evaluation_model_id: 'claude-example',
-        score: 85,
+        score: 8,
         fit_category: 'strong_match',
         rationale: 'Claude finds a strong skills match.',
         requirement_verdicts: [
@@ -385,7 +379,7 @@ test('automatic evaluations show model comparison with readable evidence on mobi
         status: 'complete',
         provider: 'gemini',
         evaluation_model_id: 'gemini-example',
-        score: 60,
+        score: 6,
         fit_category: 'review',
         rationale: 'Gemini recommends reviewing experience.',
         requirement_verdicts: [],
@@ -616,14 +610,11 @@ for (const entry of ['timeline', 'button'])
       })
       .click()
     await expect(page.getByRole('heading', { name: 'Find more jobs', level: 2 })).toBeVisible()
-    await page
-      .getByRole('combobox', { name: 'Semantic shortlist size', exact: true })
-      .selectOption('15')
     const request = page.waitForRequest(
       (request) => request.url().endsWith('/find-more') && request.method() === 'POST',
     )
     await page.getByRole('button', { name: 'Search for more jobs', exact: true }).click()
-    expect((await request).postDataJSON().preferences.top_k).toBe(15)
+    await request
     await expect(
       page.getByRole('status').filter({ hasText: 'Showing 1–12 of 65 jobs' }),
     ).toBeVisible()

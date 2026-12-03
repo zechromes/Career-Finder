@@ -8,11 +8,10 @@ from unittest.mock import Mock, patch
 from collections import defaultdict, deque
 from langchain_core.documents import Document
 from backend.schemas.resume import ResumeProfile
-from backend.profiles.upload import classify_and_extract_resume, ResumeVerificationError
 from backend.evaluation.cache import cached_assessment
 from backend.evaluation import orchestration
 from backend.evaluation.runtime import EvaluationFailure
-from backend.search.ranking import retrieval_query_weights, reciprocal_rank_fusion
+from backend.search.matching.ranking import retrieval_query_weights, reciprocal_rank_fusion
 
 
 def setUpModule():
@@ -29,43 +28,6 @@ class ReviewTests(unittest.TestCase):
         return ResumeProfile(
             name="Example", headline="Developer", profile="Builds software"
         )
-
-    def test_combined_intake_accepts_once_and_rejects_invalid_outputs(self):
-        with patch("langchain_openai.ChatOpenAI") as client:
-            invoke = client.return_value.with_structured_output.return_value.invoke
-            invoke.return_value = {
-                "document_type": "resume",
-                "profile": self.profile().model_dump(),
-            }
-            # The original text is attached by the app, never requested from the model.
-            self.assertEqual(
-                classify_and_extract_resume("Synthetic CV"),
-                self.profile().model_copy(update={"source_text": "Synthetic CV"}),
-            )
-            schema = client.return_value.with_structured_output.call_args.args[0]
-            self.assertNotIn(
-                "source_text", schema.model_json_schema()["$defs"]["ExtractedProfile"]["properties"]
-            )
-            invoke.assert_called_once()
-            self.assertEqual(invoke.call_args.args[0][-1], ("human", "Synthetic CV"))
-            for kind in ("not_resume", "uncertain"):
-                invoke.return_value = {"document_type": kind, "profile": None}
-                with self.assertRaises(ValueError) as caught:
-                    classify_and_extract_resume("Synthetic document")
-                self.assertNotIsInstance(caught.exception, ResumeVerificationError)
-            for result in (
-                None,
-                {},
-                {"document_type": "resume", "profile": None},
-                {"document_type": "not_resume", "profile": self.profile().model_dump()},
-            ):
-                invoke.return_value = result
-                with self.assertRaises(ResumeVerificationError):
-                    classify_and_extract_resume("Synthetic document")
-            invoke.side_effect = RuntimeError("private details")
-            with self.assertRaises(ResumeVerificationError) as caught:
-                classify_and_extract_resume("Synthetic document")
-            self.assertNotIn("private details", str(caught.exception))
 
     def test_cache_reuse_identity_expiry_corruption_and_deletion(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -203,7 +165,7 @@ class ReviewTests(unittest.TestCase):
             )
 
     def test_filtered_collection_uses_bounded_allowance_and_caps_eligible_jobs(self):
-        from backend.search.collection import fetch_job_vacancies
+        from backend.search.ingestion.collection import fetch_job_vacancies
 
         jobs = [
             dict(
@@ -223,8 +185,8 @@ class ReviewTests(unittest.TestCase):
             for i in range(3)
         ]
         with patch(
-            "backend.search.collection._fetch_job_vacancies_uncached", return_value=jobs
-        ) as fetch, patch("backend.search.collection.CollectionCache") as cache:
+            "backend.search.ingestion.collection._fetch_job_vacancies_uncached", return_value=jobs
+        ) as fetch, patch("backend.search.ingestion.collection.CollectionCache") as cache:
             cache.return_value.collect.side_effect = (
                 lambda parameters, operation, *args: (operation()[0], False)
             )
@@ -335,12 +297,13 @@ class ReviewTests(unittest.TestCase):
         from types import SimpleNamespace
         from langchain_core.runnables import RunnableLambda
         from backend.evaluation.providers import evaluate_jobs
-        from backend.schemas.evaluation import JobEvaluation, RequirementSet
+        from backend.schemas.evaluation import AssessmentOutput, RequirementSet
 
-        response = JobEvaluation(
+        response = AssessmentOutput(
             match_rationale="Synthetic",
             missing_skills=[],
             apply_url="https://example.test/job",
+            fit_score=6,
         )
         operation = Mock(return_value=response)
         client = SimpleNamespace(
@@ -382,6 +345,21 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(operation.call_count, 5)
 
 
+class StructuredPromptTests(unittest.TestCase):
+    def test_example_fits_the_schema_and_only_the_user_message_holds_resumes(self):
+        from backend.profiles import structured_upload
+        from backend.schemas.resume import StructuredResume
+
+        system = structured_upload.system_prompt()
+        user = structured_upload.user_prompt("Synthetic CV")
+        example = user.split("<example_output>")[1].split("</example_output>")[0]
+        StructuredResume.model_validate_json(example)
+        self.assertIn("Never copy contact information", system)
+        self.assertNotIn("Priya Raman", system)
+        self.assertLess(user.index("Priya Raman"), user.index("<resume>\nSynthetic CV\n</resume>"))
+        self.assertNotIn("{{RAW_RESUME_TEXT}}", user)
+
+
 class ResumeReaderModelTests(unittest.TestCase):
     def test_reasoning_models_get_effort_and_older_models_keep_temperature(self):
         from backend.profiles import extraction
@@ -393,3 +371,59 @@ class ResumeReaderModelTests(unittest.TestCase):
             extraction.profile_llm("gpt-4o-mini")
             self.assertEqual(client.call_args.kwargs["temperature"], 0)
             self.assertNotIn("reasoning_effort", client.call_args.kwargs)
+            extraction.profile_llm("gpt-5.4-mini")
+            self.assertEqual(client.call_args.kwargs["reasoning_effort"], "none")
+            extraction.profile_llm("gpt-5-mini")
+            self.assertEqual(client.call_args.kwargs["reasoning_effort"], "minimal")
+
+    def test_claude_and_ollama_models_use_their_own_provider(self):
+        from backend.profiles import extraction
+
+        with patch("langchain_anthropic.ChatAnthropic") as claude, patch(
+            "langchain_openai.ChatOpenAI"
+        ) as openai:
+            extraction.profile_llm("claude-haiku-5-5")
+            extraction.profile_llm("claude-sonnet-5-5")
+            extraction.profile_llm("claude-opus-5-5")
+            extraction.profile_llm("ollama/qwen2.5")
+        haiku, sonnet, opus = claude.call_args_list
+        self.assertEqual(haiku.kwargs["model"], "claude-haiku-5-5")
+        self.assertEqual(haiku.kwargs["max_tokens"], 16000)
+        # Each model's own "no thinking" form; Opus 5.5 can only lower effort.
+        self.assertEqual(haiku.kwargs["thinking"], {"type": "disabled"})
+        self.assertEqual(sonnet.kwargs["thinking"], {"type": "between_tools"})
+        self.assertNotIn("thinking", opus.kwargs)
+        for claude in (haiku, sonnet, opus):
+            self.assertEqual(claude.kwargs["reasoning_effort"], "low")
+            self.assertNotIn("model_kwargs", claude.kwargs)
+        (ollama,) = openai.call_args_list
+        self.assertEqual(ollama.kwargs["model"], "qwen2.5")
+        self.assertEqual(ollama.kwargs["base_url"], "http://localhost:11434/v1")
+
+    def test_claude_calls_the_schema_tool_itself_instead_of_being_forced(self):
+        from types import SimpleNamespace
+        from backend.profiles import extraction
+        from backend.schemas.resume import ResumeDocumentCheck
+
+        bound = SimpleNamespace(
+            invoke=lambda messages: SimpleNamespace(
+                tool_calls=[{"args": {"document_type": "resume"}}]
+            )
+        )
+        llm = SimpleNamespace(bind_tools=lambda tools, tool_choice: bound)
+        with patch.object(extraction, "profile_llm", return_value=llm) as client, patch.object(
+            llm, "bind_tools", wraps=llm.bind_tools
+        ) as bind:
+            result = extraction.structured_output(
+                "claude-sonnet-5-5", ResumeDocumentCheck, "Classify.", "Text"
+            )
+        self.assertEqual(result.document_type, "resume")
+        # Sonnet 5.5 rejects a forced tool call ("tool"/"any"), so the choice stays automatic.
+        self.assertEqual(bind.call_args.kwargs["tool_choice"], "auto")
+        client.assert_called_once_with("claude-sonnet-5-5")
+
+        bound.invoke = lambda messages: SimpleNamespace(tool_calls=[])
+        with patch.object(extraction, "profile_llm", return_value=llm), self.assertRaises(
+            RuntimeError
+        ):
+            extraction.structured_output("claude-haiku-5-5", ResumeDocumentCheck, "Classify.", "Text")

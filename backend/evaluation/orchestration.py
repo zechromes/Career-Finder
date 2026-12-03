@@ -14,6 +14,7 @@ from backend.evaluation.providers import (
     mark_unavailable,
 )
 from backend.evaluation.runtime import classify_failure, EvaluationFailure
+from backend.evaluation.candidate_fit import fit_category_from_score
 
 
 # Keep the same job identity when independent provider results arrive.
@@ -46,14 +47,18 @@ def summarize(job):
     compatible = len(set_ids) <= 1
     all_complete = required > 0 and len(complete) == required and compatible
     categories = {row.get("fit_category", "review") for row in complete}
-    result["fit_category"] = (
-        next(iter(categories)) if all_complete and len(categories) == 1 else "review"
-    )
     scores = [row["score"] for row in complete if row.get("score") is not None]
     result["score"] = (
-        round(sum(scores) / required)
+        round(sum(scores) / required, 1)
         if all_complete and len(scores) == required
         else None
+    )
+    # The verdict is the average score's band; saved runs without scores keep the
+    # older rule, where any disagreement stays review.
+    result["fit_category"] = (
+        fit_category_from_score(result["score"])
+        if result["score"] is not None
+        else next(iter(categories)) if all_complete and len(categories) == 1 else "review"
     )
     # Expose available agreement without replacing the conservative final verdict.
     result["completed_models"] = len(complete)
@@ -63,7 +68,7 @@ def summarize(job):
     }
     result["agreement_count"] = max(counts.values(), default=0)
     result["provisional_score"] = (
-        round(sum(scores) / len(scores))
+        round(sum(scores) / len(scores), 1)
         if len(scores) >= 2 and not all_complete and compatible
         else None
     )
@@ -75,7 +80,7 @@ def summarize(job):
     if result["provisional_score"] is not None:
         result[
             "assessment_summary"
-        ] += f" Provisional average: {result['provisional_score']}/100. Not a final verdict or confidence estimate."
+        ] += f" Provisional average: {result['provisional_score']}/10. Not a final verdict or confidence estimate."
     if not compatible:
         result[
             "assessment_summary"
@@ -95,7 +100,11 @@ def summarize(job):
         )
         if all_complete and len(categories) == 1
         else (
-            "Models disagree; compare their assessments below."
+            (
+                "Models gave different verdicts; the overall verdict comes from their average score."
+                if result["score"] is not None
+                else "Models disagree; compare their assessments below."
+            )
             if all_complete
             else "Model assessments are incomplete. Review the available results below."
         )
@@ -105,7 +114,11 @@ def summarize(job):
             "Assessments use different requirement lists. Review individual results or start a new search."
         )
     result["mismatch_reason"] = (
-        f"{everyone} marked this job not recommended."
+        (
+            f"Average model score is {result['score']}/10."
+            if result["score"] is not None
+            else f"{everyone} marked this job not recommended."
+        )
         if result["fit_category"] == "not_suitable"
         else ""
     )

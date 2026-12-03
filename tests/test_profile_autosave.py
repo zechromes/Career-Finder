@@ -1,7 +1,7 @@
 """Automatic completed-search saving uses isolated synthetic workspaces."""
 
 from backend.search import service as search_service
-from backend.search import collection
+from backend.search.ingestion import collection
 from backend import runs
 from backend.profiles import service as profiles_service
 

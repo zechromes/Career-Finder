@@ -21,6 +21,7 @@ jobs:
           CAREER_LANGSMITH_TRACING: 'false'
           CAREER_EVALUATION_PREFLIGHT: 'false'
           QUERY_BUILDER: evidence
+          RERANKER: 'off'
       - run: npm ci
         working-directory: frontend
       - run: npm run types:generate && git diff --exit-code -- openapi.json src/types/api.d.ts

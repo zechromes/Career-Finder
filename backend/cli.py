@@ -1,6 +1,6 @@
 # Application entry point and helpers for cli.
-from backend.search.ranking import retrieval_queries
-from backend.search.embedding_text import profile_embedding_text
+from backend.search.matching.ranking import retrieval_queries
+from backend.search.matching.embedding_text import profile_embedding_text
 import argparse
 import json
 import os
@@ -9,12 +9,12 @@ import pandas as pd
 
 from backend.profiles.extraction import (
     embed_and_store_profile,
-    extract_context,
     extract_text_from_resume,
 )
-from backend.search.collection import fetch_job_vacancies, vectorize_jobs_to_db
+from backend.models import profile_model_id
+from backend.search.ingestion.collection import fetch_job_vacancies, vectorize_jobs_to_db
 from backend.evaluation.providers import evaluate_jobs
-from backend.search.retrieval import retrieve_relevant_jobs
+from backend.search.matching.retrieval import retrieve_relevant_jobs
 
 
 def profile_to_context(profile) -> str:
@@ -119,7 +119,10 @@ def main() -> None:
         raise ValueError("No text could be extracted from the resume.")
 
     # Keep a text version of the profile for comparing it with job postings.
-    profile = extract_context(args.model, resume_text)
+    # Imported here: structured_upload imports upload, which imports this module.
+    from backend.profiles import structured_upload
+
+    profile, _, _ = structured_upload.extract(resume_text, profile_model_id(args.model))
     resume_context = profile_to_context(profile)
     embed_and_store_profile(profile, persist_dir=os.path.join(args.db, "profile"))
 

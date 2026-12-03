@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from backend import runs, app
 from backend.schemas.resume import ResumeProfile
 from backend.schemas.contracts import DismissalInput
-from backend.search.preferences import (
+from backend.search.matching.preferences import (
     make_preference,
     prioritize_preferences,
     stated_pay,

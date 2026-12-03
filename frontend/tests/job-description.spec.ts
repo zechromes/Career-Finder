@@ -18,6 +18,23 @@ it('formats posting headings, paragraphs and lists without executing source HTML
   expect(wrapper.text()).toContain('<script>alert(1)</script>')
 })
 
+it('keeps inline bold split onto its own line inside the sentence', () => {
+  const wrapper = mount(JobDescription, {
+    props: {
+      text: '**Overview:**\n\nWe want an experienced\n**Data Engineer**\nto build pipelines with\n**Spark and SQL**\n. Apply now.\n\n* Build\n  **ETL jobs**\n  , dashboards and reports.\n- Testing\n**Benefits**\n- Gym',
+    },
+  })
+  expect(wrapper.findAll('h3').map((node) => node.text())).toEqual(['Overview:', 'Benefits'])
+  expect(wrapper.get('p').text()).toBe(
+    'We want an experienced Data Engineer to build pipelines with Spark and SQL. Apply now.',
+  )
+  expect(wrapper.findAll('li').map((node) => node.text())).toEqual([
+    'Build ETL jobs, dashboards and reports.',
+    'Testing',
+    'Gym',
+  ])
+})
+
 it('shows an explicit missing description message', () => {
   expect(mount(JobDescription).text()).toContain('The source did not return a job description.')
 })

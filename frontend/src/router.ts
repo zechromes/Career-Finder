@@ -17,7 +17,7 @@ export const router = createRouter({
     { path: '/run/:runId/job', component: JobDetailView },
     { path: '/privacy', component: PrivacyView },
     { path: '/eval', component: EvalView },
-    { path: '/settings', component: SettingsView },
+    { path: '/settings/:section(keys|cache)?', component: SettingsView },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

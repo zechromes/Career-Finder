@@ -22,9 +22,9 @@ import numpy as np
 from chromadb.config import Settings
 from langchain_chroma import Chroma
 
-from backend.search.retrieval import retrieve_relevant_jobs
-from backend.search.collection_cache import CollectionCache
-from backend.search.ranking import tokens, reciprocal_rank_fusion
+from backend.search.matching.retrieval import retrieve_relevant_jobs
+from backend.search.ingestion.collection_cache import CollectionCache
+from backend.search.matching.ranking import tokens, reciprocal_rank_fusion
 
 
 def summarize(samples):

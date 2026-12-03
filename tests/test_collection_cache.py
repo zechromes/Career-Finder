@@ -9,13 +9,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-from backend.search.collection_cache import CollectionCache
-from backend.search.collection import fetch_job_vacancies
+from backend.search.ingestion.collection_cache import CollectionCache
+from backend.search.ingestion.collection import fetch_job_vacancies
 
 
 class CollectionCacheTests(unittest.TestCase):
     def setUp(self):
-        cooldown = patch.dict("backend.search.board_cooldown._UNTIL", {}, clear=True)
+        cooldown = patch.dict("backend.search.ingestion.board_cooldown._UNTIL", {}, clear=True)
         cooldown.start()
         self.addCleanup(cooldown.stop)
         self.temp = TemporaryDirectory()
@@ -142,7 +142,7 @@ class CollectionCacheTests(unittest.TestCase):
 
 class CollectionCacheIntegrationTests(unittest.TestCase):
     def setUp(self):
-        cooldown = patch.dict("backend.search.board_cooldown._UNTIL", {}, clear=True)
+        cooldown = patch.dict("backend.search.ingestion.board_cooldown._UNTIL", {}, clear=True)
         cooldown.start()
         self.addCleanup(cooldown.stop)
         self.temp = TemporaryDirectory()
@@ -168,9 +168,9 @@ class CollectionCacheIntegrationTests(unittest.TestCase):
         ]
         progress = Mock()
         with patch(
-            "backend.search.collection._fetch_job_vacancies_uncached", return_value=jobs
+            "backend.search.ingestion.collection._fetch_job_vacancies_uncached", return_value=jobs
         ) as fetch, patch(
-            "backend.search.collection._filter_recent_jobs", side_effect=[jobs, []]
+            "backend.search.ingestion.collection._filter_recent_jobs", side_effect=[jobs, []]
         ):
             self.assertEqual(
                 fetch_job_vacancies(["Engineer"], ["Sydney"], ["linkedin"]), jobs
@@ -193,7 +193,7 @@ class CollectionCacheIntegrationTests(unittest.TestCase):
 
         errors = Mock()
         with patch(
-            "backend.search.collection._fetch_job_vacancies_uncached",
+            "backend.search.ingestion.collection._fetch_job_vacancies_uncached",
             side_effect=partial,
         ) as fetch:
             for _ in range(2):
@@ -210,7 +210,7 @@ class CollectionCacheIntegrationTests(unittest.TestCase):
 
 class ScraperWarningTests(unittest.TestCase):
     def test_warning_categories_are_safe_specific_and_deduplicated(self):
-        from backend.search.collection import _ScraperFailures
+        from backend.search.ingestion.collection import _ScraperFailures
 
         handler = _ScraperFailures()
         for board, detail in [

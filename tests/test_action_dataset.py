@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from backend import app, runs
 from backend.evaluation import action_dataset
 from backend.schemas.resume import ResumeProfile
-from backend.search.preferences import action_key
+from backend.search.matching.preferences import action_key
 
 
 def job(n, title="Developer"):

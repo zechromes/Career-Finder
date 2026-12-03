@@ -33,6 +33,13 @@ def build_router(handlers):
     def create_tailored_resume(run_id: str, body: TailoredResumeRequest):
         return runs_api.tailored_resume(run_id, body.key)
 
+    from backend.schemas.cover_letter import CoverLetter
+
+    # One live Claude call; the letter is also saved with the job in this search's results.
+    @router.post("/api/searches/{run_id}/cover-letter", response_model=CoverLetter)
+    def create_cover_letter(run_id: str, body: TailoredResumeRequest):
+        return runs_api.cover_letter(run_id, body.key)
+
     ############################################
     # - Endpoint: POST /api/runs/{run_id}/search
     ############################################

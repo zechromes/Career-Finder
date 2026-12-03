@@ -499,7 +499,7 @@ function clear() {
                   >{{ fitLabel(job.fit_category) }}</span
                 >
                 <p v-if="job.score != null" class="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
-                  {{ job.score }}/100
+                  {{ job.score }}/10
                 </p>
               </td>
               <td class="p-4">
@@ -533,7 +533,7 @@ function clear() {
                       !store.flags(job).saved &&
                       !store.flags(job).dismissed
                     "
-                    class="text-slate-500 dark:text-slate-400"
+                    class="text-slate-600 dark:text-slate-300"
                     >No status</span
                   >
                 </div>
@@ -591,7 +591,7 @@ function clear() {
           >
             {{ item }}
           </button>
-          <span v-else class="px-1 text-slate-500" aria-hidden="true">…</span>
+          <span v-else class="px-1 text-slate-600 dark:text-slate-300" aria-hidden="true">…</span>
         </template>
         <button class="btn-secondary" :disabled="page >= pages" @click="changePage(page + 1)">
           Next page

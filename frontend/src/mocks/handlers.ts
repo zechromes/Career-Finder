@@ -41,7 +41,7 @@ const job: Job = {
   source: 'linkedin',
   posted_at: '2026-09-25',
   apply_url: 'https://example.com/jobs/1',
-  score: 84,
+  score: 8.4,
   fit_category: 'strong_match',
   verification: 'unverified',
   work_type: 'hybrid',
@@ -125,7 +125,7 @@ function snapshot() {
         skipped_models:
           scenario() === 'model-skipped'
             ? [
-                'Google Gemini · gemini-4-argon was skipped: Provider quota is exhausted. Verdicts use the remaining models; retry it once it is available.',
+                'Google Gemini · gemini-4-hydrogen was skipped: Provider quota is exhausted. Verdicts use the remaining models; retry it once it is available.',
               ]
             : [],
         busy_boards:
@@ -168,11 +168,34 @@ let profiles: SavedProfile[] = JSON.parse(localStorage.getItem('career-demo-prof
 function persistProfiles() {
   localStorage.setItem('career-demo-profiles', JSON.stringify(profiles))
 }
-const apiKeys: { provider: string; label: string; source: string | null; hint: string }[] = [
-  { provider: 'openai', label: 'OpenAI GPT', source: null, hint: '' },
-  { provider: 'anthropic', label: 'Anthropic Claude', source: null, hint: '' },
-  { provider: 'google', label: 'Google Gemini', source: null, hint: '' },
+const apiKeys: {
+  provider: string
+  label: string
+  source: string | null
+  needs_app_id: boolean
+  hint: string
+}[] = [
+  { provider: 'openai', label: 'OpenAI GPT', source: null, needs_app_id: false, hint: '' },
+  { provider: 'anthropic', label: 'Anthropic Claude', source: null, needs_app_id: false, hint: '' },
+  { provider: 'google', label: 'Google Gemini', source: null, needs_app_id: false, hint: '' },
+  {
+    provider: 'serpapi',
+    label: 'SerpApi (Google Jobs board)',
+    source: null,
+    needs_app_id: false,
+    hint: '',
+  },
+  { provider: 'adzuna', label: 'Adzuna (job board)', source: null, needs_app_id: true, hint: '' },
 ]
+const caches = [
+  { name: 'job_descriptions', label: 'Job descriptions', files: 42, bytes: 1_200_000 },
+  { name: 'job_index', label: 'Shared job search index', files: 0, bytes: 0 },
+]
+function clearCaches(name: string) {
+  for (const item of caches)
+    if (!name || item.name === name) Object.assign(item, { files: 0, bytes: 0 })
+  return HttpResponse.json(caches)
+}
 export const handlers = [
   ...playgroundHandlers,
   http.get('/api/searches/:id/actions', () => {
@@ -287,6 +310,9 @@ export const handlers = [
     if (item) Object.assign(item, { source: null, hint: '' })
     return HttpResponse.json(apiKeys)
   }),
+  http.get('/api/settings/cache', () => HttpResponse.json(caches)),
+  http.delete('/api/settings/cache', () => clearCaches('')),
+  http.delete('/api/settings/cache/:name', ({ params }) => clearCaches(String(params.name))),
   http.get('/api/models/resume', () =>
     HttpResponse.json([
       { value: 'openai', label: 'gpt-4o-mini' },
@@ -297,7 +323,7 @@ export const handlers = [
     HttpResponse.json([
       { value: 'claude', label: 'claude-sonnet-5-5' },
       { value: 'gpt', label: 'gpt-6.1-sol' },
-      { value: 'gemini', label: 'gemini-4-argon' },
+      { value: 'gemini', label: 'gemini-4-hydrogen' },
     ]),
   ),
   http.post('/api/resumes/upload', async () => {

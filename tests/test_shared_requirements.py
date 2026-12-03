@@ -16,7 +16,7 @@ from backend.evaluation.requirements import (
 )
 from backend.evaluation.runtime import EvaluationFailure
 from backend.evaluation.evidence import score_requirements
-from backend.schemas.evaluation import JobEvaluation, RequirementVerdict
+from backend.schemas.evaluation import AssessmentOutput, JobEvaluation, RequirementVerdict
 
 POSTING = "Qualifications\nPython or Java required.\nNice to have\nSQL preferred."
 
@@ -57,17 +57,14 @@ def referenced_rows():
 
 
 def assessment(shared):
-    return JobEvaluation(
+    # What a model returns: only id, verdict and quotes per shared requirement.
+    return AssessmentOutput(
         match_rationale="Synthetic",
         missing_skills=[],
         apply_url="https://example.test",
+        fit_score=9,
         requirement_verdicts=[
-            dict(
-                row.model_dump(),
-                verdict="met",
-                resume_quotes=["Python and SQL"],
-                explanation="Supported",
-            )
+            dict(requirement_id=row.requirement_id, verdict="met", resume_quotes=["Python and SQL"])
             for row in shared.requirements
         ],
     )
@@ -140,27 +137,16 @@ class SharedRequirementsTests(unittest.TestCase):
         self.assertEqual(result.requirements[0].job_quote, posting)
         self.assertEqual(result.requirements[0].section, "")
 
-    def test_all_ids_required_once_and_canonical_fields_cannot_change(self):
+    def test_all_ids_required_once_and_shared_fields_are_filled_in(self):
         shared = criteria()
-        for variant in [
-            "missing",
-            "duplicate",
-            "extra",
-            "importance",
-            "job_quote",
-            "section",
-            "type",
-            "requirement",
-        ]:
+        for variant in ["missing", "duplicate", "extra"]:
             value = assessment(shared)
             if variant == "missing":
                 value.requirement_verdicts.pop()
             elif variant == "duplicate":
                 value.requirement_verdicts.append(value.requirement_verdicts[0])
-            elif variant == "extra":
-                value.requirement_verdicts[0].requirement_id = "invented"
             else:
-                setattr(value.requirement_verdicts[0], variant, "changed")
+                value.requirement_verdicts[0].requirement_id = "invented"
             with self.subTest(variant=variant), self.assertRaises(EvaluationFailure):
                 align_assessment(value, shared)
         value = assessment(shared)
@@ -170,16 +156,16 @@ class SharedRequirementsTests(unittest.TestCase):
             "req_001",
         )
 
-    def test_invisible_and_typographic_copy_differences_keep_shared_wording(self):
-        # A posting's non-breaking space and curly quote cannot be echoed by most models.
-        posting = "Skills\nMapping client processes and ‘low-code’ apps."
+    def test_verdicts_get_the_exact_shared_wording_and_echoes_are_rejected(self):
+        # Wording a model could not echo exactly (curly quote, dash) comes from the shared list.
+        posting = "Skills\nMapping client processes and ‘low-code’ apps."
         shared = validate_requirements(
             {
                 "requirements": [
                     dict(
                         requirement="Process mapping — low-code",
                         importance="must_have",
-                        job_quote="Mapping client processes and ‘low-code’ apps.",
+                        job_quote="Mapping client processes and ‘low-code’ apps.",
                         section="Skills",
                         type="skill",
                     )
@@ -187,18 +173,24 @@ class SharedRequirementsTests(unittest.TestCase):
             },
             posting,
         )
-        value = assessment(shared)
-        row = value.requirement_verdicts[0]
-        row.job_quote = "Mapping client  processes and 'low-code' apps."
-        row.requirement = "Process mapping - low-code"
-        aligned = align_assessment(value, shared).requirement_verdicts[0]
-        self.assertEqual(aligned.job_quote, shared.requirements[0].job_quote)
-        self.assertEqual(aligned.requirement, shared.requirements[0].requirement)
-        # Real rewording is still rejected, naming the requirement and field.
-        value = assessment(shared)
-        value.requirement_verdicts[0].requirement = "Process mapping"
-        with self.assertRaisesRegex(EvaluationFailure, r"req_001 \(requirement\)"):
-            align_assessment(value, shared)
+        aligned = align_assessment(assessment(shared), shared)
+        self.assertIsInstance(aligned, JobEvaluation)
+        row = aligned.requirement_verdicts[0]
+        self.assertEqual(
+            (row.requirement, row.importance, row.job_quote, row.section, row.type, row.verdict),
+            ("Process mapping — low-code", "must_have",
+             "Mapping client processes and ‘low-code’ apps.", "Skills", "skill", "met"),
+        )
+        self.assertEqual(aligned.candidate_requirements, ["Process mapping — low-code"])
+        # The model returns only id, verdict and quotes; an echoed requirement field fails.
+        with self.assertRaises(ValueError):
+            AssessmentOutput(
+                match_rationale="Synthetic", missing_skills=[], apply_url="https://example.test",
+                fit_score=9,
+                requirement_verdicts=[dict(requirement_id="req_001", verdict="met", requirement="echo")],
+            )
+        # A saved full assessment aligns to the same result.
+        self.assertEqual(align_assessment(aligned, shared), aligned)
 
     def test_concurrent_providers_share_extraction_and_retry_checkpoint(self):
         docs = [Document(page_content=POSTING) for _ in range(3)]

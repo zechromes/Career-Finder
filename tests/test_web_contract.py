@@ -1,9 +1,10 @@
 """Web contract, lifecycle and OCR regression tests; no external API calls."""
 
 from backend.profiles import upload as profiles_upload
+from backend.profiles import structured_upload
 from backend.search import service as search_service
-from backend.search import retrieval
-from backend.search import collection
+from backend.search.matching import retrieval
+from backend.search.ingestion import collection
 from backend.schemas import resume as resume_schema
 from backend import runs_api
 from backend import runs
@@ -53,9 +54,9 @@ class WebContractTests(unittest.TestCase):
         runs.RATE_WINDOWS.clear()
         self.client = TestClient(api.app)
         validator = patch.object(
-            profiles_upload,
-            "classify_and_extract_resume",
-            return_value=resume_schema.ResumeProfile(name="Example"),
+            structured_upload,
+            "extract",
+            return_value=(resume_schema.ResumeProfile(name="Example"), {}, "model"),
         )
         self.validator = validator.start()
         self.addCleanup(validator.stop)
@@ -297,17 +298,12 @@ class WebContractTests(unittest.TestCase):
         image.save(data, format="PDF")
         with patch.object(
             extraction, "extract_text_from_resume", return_value="Synthetic resume"
-        ), patch.object(
-            extraction,
-            "extract_context",
-            return_value=resume_schema.ResumeProfile(name="Example"),
-        ) as extract:
+        ):
             response = self.client.post(
                 "/api/resumes/upload",
                 files={"resume": ("resume.pdf", data.getvalue(), "application/pdf")},
             )
         self.validator.assert_called_once_with("Synthetic resume")
-        extract.assert_not_called()
         # Check the expected behavior: upload returns run url id and validates page limit.
         self.assertEqual(response.status_code, 201)
         run_id = response.json()["runId"]
@@ -343,7 +339,7 @@ class WebContractTests(unittest.TestCase):
             self.assertEqual(list(runs.RUNS_DIR.iterdir()), [])
             self.assertFalse(runs.RUNS)
             events.append("validate")
-            return resume_schema.ResumeProfile(name="Example")
+            return resume_schema.ResumeProfile(name="Example"), {}, "model"
 
         def allocate():
             self.assertEqual(events, ["read", "validate"])
@@ -355,10 +351,6 @@ class WebContractTests(unittest.TestCase):
             extraction, "extract_text_from_resume", side_effect=read_text
         ), patch.object(
             profiles_upload.uuid, "uuid4", side_effect=allocate
-        ), patch.object(
-            extraction,
-            "extract_context",
-            return_value=resume_schema.ResumeProfile(name="Example"),
         ):
             response = self.client.post(
                 "/api/resumes/upload",
@@ -418,7 +410,7 @@ class WebContractTests(unittest.TestCase):
             "extract_text_from_resume",
             return_value="Synthetic document",
             side_effect=ValueError(message) if text_error else None,
-        ), patch.object(extraction, "extract_context") as extract, patch.object(
+        ), patch.object(
             profiles_upload.uuid, "uuid4"
         ) as generate_id:
             response = self.client.post(
@@ -428,7 +420,6 @@ class WebContractTests(unittest.TestCase):
         self.assertEqual(response.status_code, status)
         self.assertEqual(response.json()["detail"], message)
         generate_id.assert_not_called()
-        extract.assert_not_called()
         self.assertFalse(runs.RUNS)
         self.assertFalse(runs.RUN_CONTEXTS)
         self.assertFalse(runs.ACTIVE_WORKERS)

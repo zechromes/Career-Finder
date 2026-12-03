@@ -13,7 +13,7 @@ const job = {
   jobId: 'a',
   title: 'Developer',
   company: 'Example',
-  score: 85,
+  score: 8.5,
   fit_category: 'strong_match',
   location: 'Sydney',
   source: 'linkedin',
@@ -127,7 +127,7 @@ it('shows score, sections, missing skills, safe links and browser actions', asyn
   const store = useJobsStore()
   store.load('run')
   const wrapper = mount(JobCard, { props: { job: job as any } })
-  expect(wrapper.text()).toContain('85/100')
+  expect(wrapper.text()).toContain('8.5/10')
   expect(wrapper.text()).toContain('Not verified')
   expect(wrapper.text()).toContain('Salary')
   expect(wrapper.get('a').attributes('rel')).toBe('noopener noreferrer')

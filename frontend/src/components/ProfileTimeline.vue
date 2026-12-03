@@ -84,7 +84,7 @@ function remove(index: number) {
             <div class="flex gap-1">
               <button
                 type="button"
-                class="rounded-md p-1 text-slate-500 hover:text-indigo-700 dark:text-slate-400 dark:hover:text-indigo-300"
+                class="rounded-md p-1 text-slate-600 hover:text-indigo-700 dark:text-slate-300 dark:hover:text-indigo-300"
                 :aria-label="`Edit ${entryLabel} ${index + 1}`"
                 :aria-expanded="editing === index"
                 @click="editing = editing === index ? null : index"
@@ -93,7 +93,7 @@ function remove(index: number) {
               </button>
               <button
                 type="button"
-                class="rounded-md p-1 text-slate-500 hover:text-rose-700 dark:text-slate-400 dark:hover:text-rose-300"
+                class="rounded-md p-1 text-slate-600 hover:text-rose-700 dark:text-slate-300 dark:hover:text-rose-300"
                 :aria-label="`Remove ${entryLabel} ${index + 1}`"
                 @click="remove(index)"
               >
@@ -190,7 +190,7 @@ function remove(index: number) {
               :class="{ 'border-amber-500': !entry.trim() }"
               @input="update(index, ($event.target as HTMLTextAreaElement).value)"
             />
-            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
+            <p class="mt-2 text-xs text-slate-600 dark:text-slate-300">
               {{ label === 'Education' ? 'Qualification | Institution' : 'Role | Company' }} |
               January 2022 – March 2024 | Details. Use only dates provided in your resume.
             </p>

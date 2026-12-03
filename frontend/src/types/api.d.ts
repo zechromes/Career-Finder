@@ -15,9 +15,52 @@ export interface paths {
         put?: never;
         /**
          * Upload Stage
-         * @description Read a PDF into a profile exactly as an upload does, then check it. One live model call.
+         * @description Read a PDF into a profile as an upload does (or with the fast pipeline), then check it.
          */
         post: operations["upload_stage_api_playground_upload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playground/upload-benchmark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Benchmark Stage
+         * @description Run the structured call real uploads use and the fast path per section model on one resume.
+         *
+         *     shortcut: runs sequentially inside the request (minutes for several models); move to a
+         *     background job if it needs a cancel or more resumes at once.
+         */
+        post: operations["upload_benchmark_stage_api_playground_upload_benchmark_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playground/ingestion/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ingestion Progress
+         * @description Status of the ingestion in flight, polled while its POST is still running.
+         */
+        get: operations["ingestion_progress_api_playground_ingestion_progress_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -47,6 +90,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/playground/pre-filter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pre Filter Stage
+         * @description Normalize the user's side, build the hard Chroma `where`, and preview it per job; no model call.
+         */
+        post: operations["pre_filter_stage_api_playground_pre_filter_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playground/queries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Query Stage
+         * @description Build the retrieval queries and weights only; the query architect makes one live (cached) model call.
+         */
+        post: operations["query_stage_api_playground_queries_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/playground/retrieval": {
         parameters: {
             query?: never;
@@ -58,11 +141,57 @@ export interface paths {
         put?: never;
         /**
          * Retrieval Stage
-         * @description Rank given jobs against a profile as a real search does, in a throwaway index.
+         * @description Rank every given job by hybrid search alone, in a throwaway index; no rerank, no seniority.
          *
          *     Live OpenAI embedding calls; vectors come from the shared embedding cache when present.
          */
         post: operations["retrieval_stage_api_playground_retrieval_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playground/post-retrieval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Retrieval Stage
+         * @description Run the six-step funnel on Retrieval's ranked list; no search is repeated.
+         *
+         *     Each job's indexed metadata (seniority_level, min_years_exp, focused text) is rebuilt with
+         *     vector_record, the function a search indexes with. The cross-encoder runs locally.
+         */
+        post: operations["post_retrieval_stage_api_playground_post_retrieval_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playground/generation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generation Stage
+         * @description Assess Post-Retrieval's shortlist with each chosen model, side by side; nothing is cached.
+         *
+         *     Live calls: one shared requirement extraction per posting (OpenAI), then one assessment per
+         *     job per model. Ollama runs locally. A model that fails is reported per job, never as a verdict.
+         */
+        post: operations["generation_stage_api_playground_generation_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -198,6 +327,23 @@ export interface paths {
         put?: never;
         /** Create Tailored Resume */
         post: operations["create_tailored_resume_api_searches__run_id__tailored_resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/searches/{run_id}/cover-letter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Cover Letter */
+        post: operations["create_cover_letter_api_searches__run_id__cover_letter_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -476,6 +622,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/cache": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Caches */
+        get: operations["get_caches_api_settings_cache_get"];
+        put?: never;
+        post?: never;
+        /** Clear All Caches */
+        delete: operations["clear_all_caches_api_settings_cache_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/cache/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Clear Cache */
+        delete: operations["clear_cache_api_settings_cache__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/": {
         parameters: {
             query?: never;
@@ -519,23 +700,6 @@ export interface paths {
         };
         /** Spa Route */
         get: operations["spa_route_eval_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/eval/datasets/{dataset_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Spa Route */
-        get: operations["spa_route_eval_datasets__dataset_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -620,6 +784,11 @@ export interface components {
         ApiKeyInput: {
             /** Api Key */
             api_key: string;
+            /**
+             * App Id
+             * @default
+             */
+            app_id: string;
         };
         /** ApiKeyStatus */
         ApiKeyStatus: {
@@ -629,8 +798,47 @@ export interface components {
             label: string;
             /** Source */
             source: ("settings" | "env") | null;
+            /** Needs App Id */
+            needs_app_id: boolean;
             /** Hint */
             hint: string;
+        };
+        /** BenchmarkConfig */
+        BenchmarkConfig: {
+            /** Config */
+            config: string;
+            /** Runs */
+            runs: number;
+            /** Success Rate */
+            success_rate: number;
+            /** Fell Back */
+            fell_back: number;
+            /** Median Seconds */
+            median_seconds: number | null;
+            /** P90 Seconds */
+            p90_seconds: number | null;
+            /** Max Seconds */
+            max_seconds: number | null;
+            /** Metrics */
+            metrics: {
+                [key: string]: number | null;
+            };
+        };
+        /** BenchmarkRun */
+        BenchmarkRun: {
+            /** Config */
+            config: string;
+            /** Repeat */
+            repeat: number;
+            /** Ok */
+            ok: boolean;
+            /** Note */
+            note: string;
+            latency: components["schemas"]["Latency"];
+            /** Metrics */
+            metrics: {
+                [key: string]: number | null;
+            };
         };
         /** Body_start_job_search */
         Body_start_job_search: {
@@ -668,6 +876,23 @@ export interface components {
              */
             evaluation_model: "gemini" | "claude" | "gpt";
         };
+        /** Body_upload_benchmark_stage_api_playground_upload_benchmark_post */
+        Body_upload_benchmark_stage_api_playground_upload_benchmark_post: {
+            /** Resume */
+            resume: string;
+            /** Section Models */
+            section_models: string[];
+            /**
+             * Repeats
+             * @default 3
+             */
+            repeats: number;
+            /**
+             * Labels
+             * @default
+             */
+            labels: string;
+        };
         /** Body_upload_resume */
         Body_upload_resume: {
             /**
@@ -686,6 +911,68 @@ export interface components {
         Body_upload_stage_api_playground_upload_post: {
             /** Resume */
             resume: string;
+            /** Model */
+            model?: string | null;
+            /**
+             * Pipeline
+             * @default structured
+             * @enum {string}
+             */
+            pipeline: "fast" | "structured";
+        };
+        /** CacheStatus */
+        CacheStatus: {
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+            /** Files */
+            files: number;
+            /** Bytes */
+            bytes: number;
+        };
+        /** CoverLetter */
+        CoverLetter: {
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /** Contact */
+            contact?: string[];
+            /** Recipient */
+            recipient?: string[];
+            /**
+             * Subject
+             * @default
+             */
+            subject: string;
+            /**
+             * Greeting
+             * @default
+             */
+            greeting: string;
+            /** Paragraphs */
+            paragraphs?: string[];
+            /**
+             * Sign Off
+             * @default
+             */
+            sign_off: string;
+            /** Unverified */
+            unverified?: string[];
+            /** Sources */
+            sources?: string[];
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /**
+             * Generated At
+             * @default 0
+             */
+            generated_at: number;
         };
         /** DismissalInput */
         DismissalInput: {
@@ -778,6 +1065,12 @@ export interface components {
              */
             type: "job" | "internship" | "project" | "hackathon" | "education" | "other";
             /**
+             * Start
+             * @description When the entry started as YYYY-MM, or empty if the entry gives no start date.
+             * @default
+             */
+            start: string;
+            /**
              * End
              * @description When the entry ended as YYYY-MM, 'present' if ongoing, or empty if the entry gives no date.
              * @default
@@ -847,6 +1140,57 @@ export interface components {
         FindMoreRequest: {
             preferences: components["schemas"]["Preferences"];
         };
+        /** GenerationJob */
+        GenerationJob: {
+            /** Rank */
+            rank: number;
+            /** Title */
+            title: string;
+            /** Company */
+            company: string;
+            /** Location */
+            location: string;
+            /** Url */
+            url: string;
+            /** Assessments */
+            assessments: {
+                [key: string]: components["schemas"]["ModelAssessment"];
+            };
+        };
+        /** GenerationModel */
+        GenerationModel: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "gemini" | "claude" | "gpt" | "ollama";
+            /** Model Id */
+            model_id: string;
+            /** Seconds */
+            seconds: number;
+            /** Evaluated */
+            evaluated: number;
+            /** Failed */
+            failed: number;
+        };
+        /** GenerationPlayground */
+        GenerationPlayground: {
+            /** Models */
+            models: components["schemas"]["GenerationModel"][];
+            /** Jobs */
+            jobs: components["schemas"]["GenerationJob"][];
+            latency: components["schemas"]["Latency"];
+        };
+        /** GenerationRequest */
+        GenerationRequest: {
+            profile: components["schemas"]["ResumeProfile"];
+            /** Jobs */
+            jobs: components["schemas"]["PlaygroundJob"][];
+            /** Shortlist */
+            shortlist: components["schemas"]["RankedJob"][];
+            /** Providers */
+            providers: ("gemini" | "claude" | "gpt" | "ollama")[];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -866,8 +1210,20 @@ export interface components {
             counts: components["schemas"]["DropCount"][];
             /** Jobs */
             jobs: components["schemas"]["PlaygroundJob"][];
+            /** Records */
+            records: components["schemas"]["VectorRecord"][];
             /** Dropped */
             dropped: components["schemas"]["DroppedJob"][];
+            latency: components["schemas"]["Latency"];
+        };
+        /** IngestionProgress */
+        IngestionProgress: {
+            /** Running */
+            running: boolean;
+            /** Status */
+            status: string;
+            /** Jobs */
+            jobs: number;
         };
         /** JobActionUpdate */
         JobActionUpdate: {
@@ -898,6 +1254,7 @@ export interface components {
         /** JobResult */
         JobResult: {
             tailored_resume?: components["schemas"]["TailoredResume"] | null;
+            cover_letter?: components["schemas"]["CoverLetter"] | null;
             /**
              * Completed Models
              * @default 0
@@ -1049,6 +1406,47 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * Latency
+         * @description Wall time of the whole stage and of each named step inside it. Steps can nest
+         *     or run concurrently, so they don't add up to the total.
+         */
+        Latency: {
+            /** Total Seconds */
+            total_seconds: number;
+            /** Phases */
+            phases: components["schemas"]["PhaseTiming"][];
+        };
+        /**
+         * ModelAssessment
+         * @description One model's verdict on one job; error is set instead when the model failed.
+         */
+        ModelAssessment: {
+            /** Fit Category */
+            fit_category?: ("strong_match" | "review" | "not_suitable") | null;
+            /**
+             * Rationale
+             * @default
+             */
+            rationale: string;
+            /**
+             * Mismatch Reason
+             * @default
+             */
+            mismatch_reason: string;
+            /**
+             * Experience Alignment
+             * @default
+             */
+            experience_alignment: string;
+            /** Missing Skills */
+            missing_skills?: string[];
+            /**
+             * Error
+             * @default
+             */
+            error: string;
+        };
         /** ModelEvaluation */
         ModelEvaluation: {
             /**
@@ -1143,6 +1541,22 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** PhaseTiming */
+        PhaseTiming: {
+            /** Name */
+            name: string;
+            /** Calls */
+            calls: number;
+            /** Seconds */
+            seconds: number;
+        };
+        /** Place */
+        Place: {
+            /** City */
+            city: string;
+            /** Country */
+            country: string;
+        };
         /** PlaygroundJob */
         PlaygroundJob: {
             /** Title */
@@ -1164,6 +1578,174 @@ export interface components {
              * @default
              */
             description: string;
+        };
+        /**
+         * PostRankedJob
+         * @description rank is the final rank; score is still the Retrieval RRF score.
+         */
+        PostRankedJob: {
+            /** Rank */
+            rank: number;
+            /** Title */
+            title: string;
+            /** Company */
+            company: string;
+            /** Location */
+            location: string;
+            /** Board */
+            board: string;
+            /** Url */
+            url: string;
+            /** Score */
+            score: number;
+            /** Retrieval Rank */
+            retrieval_rank: number;
+            /** Final Rank */
+            final_rank: number;
+            /** Rank Delta */
+            rank_delta: number;
+            /** Seniority Level */
+            seniority_level: string;
+            /** Min Years Exp */
+            min_years_exp: number;
+            /** Rerank Score */
+            rerank_score: number;
+            /**
+             * Level Multiplier
+             * @default 1
+             */
+            level_multiplier: number;
+            /**
+             * Years Multiplier
+             * @default 1
+             */
+            years_multiplier: number;
+            /** Seniority Multiplier */
+            seniority_multiplier: number;
+            /**
+             * Years Sentences
+             * @default []
+             */
+            years_sentences: string[];
+            /**
+             * Skill Matches
+             * @default []
+             */
+            skill_matches: components["schemas"]["SkillMatch"][];
+            /**
+             * Skill Adjustment
+             * @default 0
+             */
+            skill_adjustment: number;
+            /** Final Score */
+            final_score: number;
+        };
+        /** PostRetrievalPlayground */
+        PostRetrievalPlayground: {
+            /** Ranked */
+            ranked: components["schemas"]["PostRankedJob"][];
+            /** Reranked */
+            reranked: boolean;
+            /** Pool Size */
+            pool_size: number;
+            /** Total Jobs */
+            total_jobs: number;
+            /**
+             * Unique Jobs
+             * @default 0
+             */
+            unique_jobs: number;
+            /**
+             * Skill Years Jobs
+             * @default 0
+             */
+            skill_years_jobs: number;
+            latency: components["schemas"]["Latency"];
+        };
+        /** PostRetrievalRequest */
+        PostRetrievalRequest: {
+            profile: components["schemas"]["ResumeProfile"];
+            /** Jobs */
+            jobs: components["schemas"]["PlaygroundJob"][];
+            /** Ranked */
+            ranked: components["schemas"]["RankedJob"][];
+            /**
+             * Career Level
+             * @default unknown
+             * @enum {string}
+             */
+            career_level: "graduate" | "entry" | "junior" | "mid" | "senior" | "unknown";
+            /** Relevant Years Experience */
+            relevant_years_experience?: number | null;
+            /**
+             * Rerank
+             * @default true
+             */
+            rerank: boolean;
+            /**
+             * Rerank Pool Size
+             * @default 100
+             * @enum {integer}
+             */
+            rerank_pool_size: 50 | 100 | 150 | 0;
+            /**
+             * Seniority Penalty
+             * @default true
+             */
+            seniority_penalty: boolean;
+            /**
+             * Years Rule
+             * @default skill_score
+             * @enum {string}
+             */
+            years_rule: "skill_score" | "skill_penalty";
+            /**
+             * Top K
+             * @default 15
+             * @enum {integer}
+             */
+            top_k: 15 | 50 | 100 | 0;
+        };
+        /** PreFilterPlayground */
+        PreFilterPlayground: {
+            user: components["schemas"]["UserMetadata"];
+            /** Where */
+            where: {
+                [key: string]: unknown;
+            } | null;
+            /** Results */
+            results: components["schemas"]["PreFilterResult"][];
+        };
+        /** PreFilterRequest */
+        PreFilterRequest: {
+            profile?: components["schemas"]["ResumeProfile"] | null;
+            /** Locations */
+            locations?: string[];
+            /**
+             * Work Type
+             * @default any
+             * @enum {string}
+             */
+            work_type: "any" | "remote" | "hybrid" | "on-site";
+            /**
+             * Posted Days Old
+             * @default 7
+             * @enum {integer}
+             */
+            posted_days_old: 0 | 1 | 7 | 30;
+            /** Records */
+            records: {
+                [key: string]: string | number | boolean | null;
+            }[];
+        };
+        /** PreFilterResult */
+        PreFilterResult: {
+            /** Index */
+            index: number;
+            /** Kept */
+            kept: boolean;
+            /** Reasons */
+            reasons: string[];
         };
         /** Preferences */
         Preferences: {
@@ -1210,6 +1792,18 @@ export interface components {
             profile: components["schemas"]["ResumeProfile"];
             preferences: components["schemas"]["Preferences"];
         };
+        /** QueryPlayground */
+        QueryPlayground: {
+            /** Queries */
+            queries: components["schemas"]["RetrievalQuery"][];
+            latency: components["schemas"]["Latency"];
+        };
+        /** QueryRequest */
+        QueryRequest: {
+            profile: components["schemas"]["ResumeProfile"];
+            /** Queries */
+            queries: string[];
+        };
         /** RankedJob */
         RankedJob: {
             /** Rank */
@@ -1224,8 +1818,8 @@ export interface components {
             board: string;
             /** Url */
             url: string;
-            /** Above Level */
-            above_level: boolean;
+            /** Score */
+            score: number;
         };
         /** ResumeProfile */
         ResumeProfile: {
@@ -1265,7 +1859,7 @@ export interface components {
             skill_groups?: components["schemas"]["SkillGroup"][];
             /**
              * Keyword Queries
-             * @description One or two lines of 6-12 space-separated terms from tech_skills for exact matching against job ads, most important first, for example 'Python FastAPI React PostgreSQL Docker'. Use names employers list; no soft skills, no terms the resume does not support.
+             * @description Two or three lines for exact matching against job ads, each for ONE distinct target role track from preferred_domains (for example AI/LLM engineering, full-stack development, or ML/computer vision). Each line is 5 or 6 space-separated, high-signal technical terms that realistically appear together in a single job posting, most important first, for example 'Python FastAPI PostgreSQL Docker AWS'. Never mix unrelated stacks in one line (no frontend frameworks such as Vue or ReactJS with deep learning or computer vision libraries such as PyTorch or OpenCV). Use only skills entry_evidence shows were used; leave out skills listed only once in a skills section. Use names employers list; no soft skills.
              */
             keyword_queries?: string[];
             /**
@@ -1280,9 +1874,14 @@ export interface components {
             entry_evidence?: components["schemas"]["EntryEvidence"][];
             /**
              * Years Of Experience
-             * @description Completed years of paid professional employment, excluding degree duration, coursework and personal/academic projects. Avoid double-counting overlapping dates. Do not round internships up to full years.
+             * @description Whole years, rounded down, of full-time, paid commercial work directly relevant to the candidate's preferred_domains (target technical roles). Exclude university coursework, academic theses, personal projects, hackathons, unpaid internships and internships shorter than 6 months. Exclude non-technical roles (for example HR, retail or general admin) even if they included minor or occasional coding. Count overlapping dates once. Return 0 or 1 for recent graduates and entry-level candidates whose technical experience comes mainly from internships, projects or education.
              */
             years_of_experience?: number | null;
+            /**
+             * Total Years Experience
+             * @description Whole years, rounded to the nearest year, of all paid work across every field, including non-technical roles and internships. Count overlapping dates once.
+             */
+            total_years_experience?: number | null;
             /**
              * Career Level
              * @description Career level supported by professional scope and tenure, not degree level or technology keywords.
@@ -1339,6 +1938,7 @@ export interface components {
             ranked: components["schemas"]["RankedJob"][];
             /** Total Jobs */
             total_jobs: number;
+            latency: components["schemas"]["Latency"];
         };
         /** RetrievalQuery */
         RetrievalQuery: {
@@ -1354,24 +1954,12 @@ export interface components {
             queries: string[];
             /** Jobs */
             jobs: components["schemas"]["PlaygroundJob"][];
-            /**
-             * Top K
-             * @default -1
-             * @enum {integer}
-             */
-            top_k: -1 | 0 | 15 | 50 | 100;
-            /**
-             * Seniority
-             * @default auto
-             * @enum {string}
-             */
-            seniority: "auto" | "any";
-            /**
-             * Query Builder
-             * @default hyde
-             * @enum {string}
-             */
-            query_builder: "evidence" | "skills" | "legacy" | "hyde";
+            /** Search Queries */
+            search_queries?: components["schemas"]["RetrievalQuery"][] | null;
+            /** Where */
+            where?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** RunCreated */
         RunCreated: {
@@ -1580,6 +2168,20 @@ export interface components {
              */
             query: string;
         };
+        /** SkillMatch */
+        SkillMatch: {
+            /** Skill */
+            skill: string;
+            /** Required */
+            required: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "dated" | "undated" | "listed" | "none";
+            /** Years */
+            years?: number | null;
+        };
         /** TailoredEntry */
         TailoredEntry: {
             /** Heading */
@@ -1616,19 +2218,19 @@ export interface components {
             headline: string;
             /** Contact */
             contact?: string[];
-            /** Profile Points */
-            profile_points?: string[];
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
             /** Skills */
             skills?: string[];
             /** Sections */
             sections?: components["schemas"]["TailoredSection"][];
             /** Gaps */
             gaps?: string[];
-            /**
-             * Summary
-             * @default
-             */
-            summary: string;
+            /** Profile Points */
+            profile_points?: string[];
             /** Unverified */
             unverified?: string[];
             /**
@@ -1663,6 +2265,15 @@ export interface components {
             /** Found Share */
             found_share: number;
         };
+        /** UploadBenchmark */
+        UploadBenchmark: {
+            /** Labelled */
+            labelled: boolean;
+            /** Configs */
+            configs: components["schemas"]["BenchmarkConfig"][];
+            /** Runs */
+            runs: components["schemas"]["BenchmarkRun"][];
+        };
         /** UploadCheck */
         UploadCheck: {
             /** Source Text Available */
@@ -1684,6 +2295,29 @@ export interface components {
         UploadPlayground: {
             profile: components["schemas"]["ResumeProfile"];
             check: components["schemas"]["UploadCheck"];
+            latency: components["schemas"]["Latency"];
+            /** Model */
+            model: string;
+            /** Structured */
+            structured?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * UserMetadata
+         * @description The user's side, normalized with the rules ingestion applies to jobs.
+         */
+        UserMetadata: {
+            /** Places */
+            places: components["schemas"]["Place"][];
+            /** Work Arrangement */
+            work_arrangement: string;
+            /** Posted After Ts */
+            posted_after_ts: number | null;
+            /** Years Exp */
+            years_exp: number | null;
+            /** Target Seniority */
+            target_seniority: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -1697,6 +2331,17 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** VectorRecord */
+        VectorRecord: {
+            /** Text */
+            text: string;
+            /** Tokens */
+            tokens: number;
+            /** Metadata */
+            metadata: {
+                [key: string]: string | number | boolean | null;
+            };
         };
         /** VerifiedRequirement */
         VerifiedRequirement: {
@@ -1800,6 +2445,59 @@ export interface operations {
             };
         };
     };
+    upload_benchmark_stage_api_playground_upload_benchmark_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_benchmark_stage_api_playground_upload_benchmark_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadBenchmark"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ingestion_progress_api_playground_ingestion_progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionProgress"];
+                };
+            };
+        };
+    };
     ingestion_stage_api_playground_ingestion_post: {
         parameters: {
             query?: never;
@@ -1833,6 +2531,72 @@ export interface operations {
             };
         };
     };
+    pre_filter_stage_api_playground_pre_filter_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreFilterRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreFilterPlayground"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    query_stage_api_playground_queries_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueryPlayground"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     retrieval_stage_api_playground_retrieval_post: {
         parameters: {
             query?: never;
@@ -1853,6 +2617,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RetrievalPlayground"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_retrieval_stage_api_playground_post_retrieval_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostRetrievalRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostRetrievalPlayground"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generation_stage_api_playground_generation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerationPlayground"];
                 };
             };
             /** @description Validation Error */
@@ -2175,6 +3005,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TailoredResume"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_cover_letter_api_searches__run_id__cover_letter_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TailoredResumeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoverLetter"];
                 };
             };
             /** @description Validation Error */
@@ -2627,7 +3492,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                provider: "openai" | "anthropic" | "google";
+                provider: "openai" | "anthropic" | "google" | "serpapi" | "adzuna";
             };
             cookie?: never;
         };
@@ -2662,7 +3527,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                provider: "openai" | "anthropic" | "google";
+                provider: "openai" | "anthropic" | "google" | "serpapi" | "adzuna";
             };
             cookie?: never;
         };
@@ -2675,6 +3540,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiKeyStatus"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_caches_api_settings_cache_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheStatus"][];
+                };
+            };
+        };
+    };
+    clear_all_caches_api_settings_cache_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheStatus"][];
+                };
+            };
+        };
+    };
+    clear_cache_api_settings_cache__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: "job_collections" | "job_descriptions" | "linkedin_descriptions" | "job_embeddings" | "job_index" | "job_requirements" | "hyde_queries";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheStatus"][];
                 };
             };
             /** @description Validation Error */
@@ -2729,26 +3665,6 @@ export interface operations {
         };
     };
     spa_route_eval_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
-    spa_route_eval_datasets__dataset_id__get: {
         parameters: {
             query?: never;
             header?: never;

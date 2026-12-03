@@ -70,13 +70,10 @@ measured. Pilot evidence against cutting early: a 100-job shortlist missed 8–1
 - **Tailored resume:** page footer ("Name, page 2") skipped; check printing in
   Safari and against a real ATS parser.
 - Out of scope until decided: user accounts, LLM cost accounting, live link checks,
-  cover letters, automatic applications.
+  automatic applications.
 
 ## 4. Cleanup
 
-- `/eval/datasets/{dataset_id}` is still served as a page route although review
-  datasets were removed (`backend/routers/pages.py`).
-- `frontend/src/components/ReviewGuide.vue` is unused.
 - The [animated flowchart](images/application-workflow-flowchart.html) and GIF show
   the pre-30 Oct computed score as the verdict; redraw or retire them.
 - Live checks never done: LangSmith delivery, Google Jobs and Adzuna end to end,

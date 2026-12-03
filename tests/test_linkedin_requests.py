@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from backend.search import linkedin_details
-from backend.search.collection import fetch_job_vacancies
+from backend.search.ingestion.boards import linkedin_details
+from backend.search.ingestion.collection import fetch_job_vacancies
 
 
 def _cards(ids, title="Data Engineer"):
@@ -26,7 +26,7 @@ def _cards(ids, title="Data Engineer"):
 
 class LinkedInCollectionTests(unittest.TestCase):
     def setUp(self):
-        cooldown = patch.dict("backend.search.board_cooldown._UNTIL", {}, clear=True)
+        cooldown = patch.dict("backend.search.ingestion.board_cooldown._UNTIL", {}, clear=True)
         cooldown.start()
         self.addCleanup(cooldown.stop)
         for setting in (
@@ -39,7 +39,7 @@ class LinkedInCollectionTests(unittest.TestCase):
                 },
             ),
             patch(
-                "backend.search.jobspy_details.hydrate",
+                "backend.search.ingestion.boards.jobspy_details.hydrate",
                 side_effect=lambda board, jobs, *args, **kwargs: jobs,
             ),
         ):
@@ -153,7 +153,7 @@ if __name__ == "__main__":
 class LinkedInPacingTests(unittest.TestCase):
     def test_job_page_requests_are_spaced_out(self):
         from unittest.mock import MagicMock
-        from backend.search import linkedin_details
+        from backend.search.ingestion.boards import linkedin_details
 
         session = MagicMock()
         session.get.return_value.status_code = 404
@@ -167,7 +167,7 @@ class LinkedInPacingTests(unittest.TestCase):
 
     def test_jobspy_is_not_asked_for_linkedin_descriptions(self):
         import tempfile
-        from backend.search.collection import fetch_job_vacancies
+        from backend.search.ingestion.collection import fetch_job_vacancies
 
         calls = []
 

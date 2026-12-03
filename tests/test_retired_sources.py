@@ -1,7 +1,7 @@
 import unittest
 from pydantic import ValidationError
 from backend.schemas.contracts import Preferences
-from backend.search.collection import fetch_job_vacancies
+from backend.search.ingestion.collection import fetch_job_vacancies
 
 
 class RetiredSourcesTests(unittest.TestCase):

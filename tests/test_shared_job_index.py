@@ -8,9 +8,9 @@ import unittest
 from unittest.mock import patch
 from langchain_core.documents import Document
 
-from backend.search.shared_index import publish, read_scope, corpus, _CORPORA
-from backend.search.retrieval import retrieve_relevant_jobs
-from backend.search.ranking import BM25Index, tokens
+from backend.search.matching.shared_index import publish, read_scope, corpus, _CORPORA
+from backend.search.matching.retrieval import retrieve_relevant_jobs
+from backend.search.matching.ranking import BM25Index, tokens
 
 
 class Embeddings:
@@ -118,6 +118,24 @@ class SharedIndexTests(unittest.TestCase):
         self.assertEqual(first[0].page_content, second[0].page_content)
         cached = next(iter(_CORPORA.values()))[1][0]
         self.assertEqual(cached.page_content, "Python APIs")
+
+    def test_where_narrows_the_search_scope_without_reaching_other_searches(self):
+        sydney = self.doc()
+        sydney.metadata["city"] = "sydney"
+        melbourne = self.doc("https://example.test/b", "Python SQL")
+        melbourne.metadata["city"] = "melbourne"
+        other = self.doc("https://example.test/c", "Python")
+        other.metadata["city"] = "sydney"
+        publish([sydney, melbourne], self.root / "one", self.embeddings)
+        publish([other], self.root / "two", self.embeddings)
+        found = retrieve_relevant_jobs(
+            "Python", str(self.root / "one"), queries=["Python"], top_k=0,
+            where={"city": "sydney"}, with_scores=True, hydrate=False,
+        )
+        self.assertEqual([doc.metadata["url"] for doc in found], ["https://example.test/a"])
+        # Focused text kept for the reranker; the score rides along.
+        self.assertEqual(found[0].page_content, "Python APIs")
+        self.assertGreater(found[0].metadata["retrieval_score"], 0)
 
     def test_dismissal_preferences_apply_before_shortlist_without_mutating_shared_index(
         self,

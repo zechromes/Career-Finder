@@ -23,7 +23,7 @@ DRAFT = {
     "name": "Sam Example",
     "headline": "Data Engineer",
     "contact": ["sam@example.test"],
-    "profile_points": ["Built Python ETL pipelines on Airflow at Acme"],
+    "summary": "Data engineer with two years of experience building data pipelines.",
     "skills": ["Python", "Airflow", "Kubernetes"],
     "sections": [
         {
@@ -72,17 +72,26 @@ class TailoredResumeTests(unittest.TestCase):
 
     def test_prompt_uses_the_original_resume_and_assessed_requirements(self):
         llm = fake_llm(DRAFT)
-        with patch("backend.evaluation.providers.create_evaluation_llm", return_value=llm) as create:
+        with patch("backend.models.evaluation_llm", return_value=llm) as create:
             resume = tailoring.generate({"source_text": RESUME}, JOB)
         create.assert_called_once_with("claude")
-        prompt = llm.with_structured_output.return_value.invoke.call_args.args[0]
+        (system_role, system), (user_role, user) = llm.with_structured_output.return_value.invoke.call_args.args[0]
+        self.assertEqual((system_role, user_role), ("system", "human"))
+        # The recruiter role and rules are the system prompt; the example then this job are the user prompt.
+        self.assertIn("senior recruitment manager", system)
+        self.assertNotIn("<example_input>", system)
+        self.assertLess(user.index("<example_output>"), user.index("40 million rows"))
+        self.assertNotIn("{{", user)
+        prompt = system + user
         self.assertIn("40 million rows", prompt)
         self.assertIn("- [not_met] Kubernetes", prompt)
         self.assertIn("Never add, estimate or inflate", prompt)
-        # The guide's structure: career profile, achievement statements, early-career Education.
-        self.assertIn("profile_points: the career profile, 3 to 5", prompt)
+        # The guide's structure: a tool-free summary, achievement statements, early-career Education.
+        self.assertIn("summary: a professional summary, one paragraph", prompt)
+        self.assertIn("Never name tools, software", prompt)
         self.assertIn("active verb + task + outcome or purpose", prompt)
         self.assertIn("this candidate is not early-career", prompt)
+        self.assertNotIn("UNSW", prompt)
         self.assertEqual(resume["gaps"], ["Kubernetes"])
         self.assertIn("Cut pipeline costs by 30%", resume["unverified"])
 
@@ -155,14 +164,14 @@ class TailoredResumeTests(unittest.TestCase):
             {
                 "name": "Sam Example Resume",
                 "contact": ["0400 123 123", "Date of birth: 1 Jan 2000", "Gender: female", "Sydney NSW"],
-                "profile_points": ["o Built pipelines.", "o", "operated Airflow"],
+                "summary": "  **Data engineer**   building   pipelines ",
             }
         )
         clean = tailoring.tidy(draft)
         self.assertEqual(clean.name, "Sam Example")
         self.assertEqual(clean.contact, ["0400 123 123", "Sydney NSW"])
-        # An "o " bullet is stripped, but a word starting with "o" is kept.
-        self.assertEqual(clean.profile_points, ["Built pipelines", "o", "operated Airflow"])
+        # Markup and repeated spaces are removed from the summary.
+        self.assertEqual(clean.summary, "Data engineer building pipelines")
 
     def test_early_career_from_level_or_years(self):
         self.assertTrue(tailoring.early_career({"career_level": "graduate"}))
@@ -194,7 +203,7 @@ class TailoredResumeTests(unittest.TestCase):
 
     def test_api_saves_the_resume_with_the_job(self):
         client, run_id = self.api()
-        with patch("backend.evaluation.providers.create_evaluation_llm", return_value=fake_llm(DRAFT)):
+        with patch("backend.models.evaluation_llm", return_value=fake_llm(DRAFT)):
             response = client.post(
                 f"/api/searches/{run_id}/tailored-resume", json={"key": JOB["apply_url"]}
             )
@@ -211,7 +220,7 @@ class TailoredResumeTests(unittest.TestCase):
         self.assertEqual(missing.status_code, 404)
         broken = MagicMock()
         broken.with_structured_output.return_value.invoke.side_effect = RuntimeError("401 authentication")
-        with patch("backend.evaluation.providers.create_evaluation_llm", return_value=broken):
+        with patch("backend.models.evaluation_llm", return_value=broken):
             failed = client.post(
                 f"/api/searches/{run_id}/tailored-resume", json={"key": JOB["apply_url"]}
             )

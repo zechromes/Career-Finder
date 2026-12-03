@@ -24,7 +24,7 @@ configuration and checks: [DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ### API keys
 
-Model API keys are entered in the app, not in `.env`:
+Model and job-board API keys are entered in the app, not in `.env`:
 
 1. Open **Settings** in the top-right corner (or http://localhost:5173/settings).
 2. Paste a key into each provider's field and press **Verify & save**. The key is
@@ -33,28 +33,37 @@ Model API keys are entered in the app, not in `.env`:
 | Provider | Needed for | Get a key |
 | --- | --- | --- |
 | OpenAI | Resume upload, requirement extraction, embeddings, GPT evaluation (**required**) | https://platform.openai.com/api-keys |
-| Anthropic | Claude evaluation, tailored resumes | https://console.anthropic.com/settings/keys |
+| Anthropic | Claude evaluation, tailored resumes and cover letters | https://console.anthropic.com/settings/keys |
 | Google Gemini | Gemini evaluation | https://aistudio.google.com/apikey |
+| SerpApi (optional, paid) | Google Jobs board | https://serpapi.com/manage-api-key |
+| Adzuna (optional) | Adzuna board; needs the app ID and the key | https://developer.adzuna.com/ |
 
 Keys are stored on this computer in `data/api_keys.json` (gitignored, readable only by
 your user) and the page shows only the last 4 characters. **Remove** deletes a saved
 key. A key set as an environment variable is still used when none is saved.
 
+The **Cache** section of Settings lists each local cache under `.cache/` with its size
+and can clear one or all of them (not while a search or upload is running). Caches
+rebuild on the next search; profiles and saved searches are not affected.
+
 ## Using it
 
-1. **Upload** a PDF resume (≤ 5 MB, ≤ 20 pages). OpenAI extracts a profile.
-2. **Review** the profile, then choose target roles, locations, boards, filters
-   and shortlist size (Automatic by default).
+1. **Upload** a PDF resume (≤ 5 MB, ≤ 20 pages). Claude Haiku 5.5 extracts a profile.
+2. **Review** the profile, then choose target roles, locations, boards and filters.
 3. **Search.** Boards are searched within a shared budget, jobs are ranked
    against your profile, and the shortlist appears right away while Claude, GPT
    and Gemini assess each job against the same requirement list.
-4. **Read the results.** Each job shows the models' verdicts and, per requirement,
-   met / partial / not met / unknown with quotes. If the models disagree, the job
-   is marked For review.
+4. **Read the results.** Each model scores the job from 1 to 10 and the job shows
+   their average. The verdict comes from the average: 8–10 Strong match, 5–7 For
+   review, 1–4 Not recommended (For review until every model has finished). Per
+   requirement, each model marks met / partial / not met / unknown with quotes.
 5. **Act.** Save, Dismiss (optionally with a reason, which lowers similar jobs in
    future searches) or mark Applied. Generate a **Tailored resume** for a job: it
    reorders and rewords only what your resume already says, and flags anything
-   to check before sending. Export to CSV or Excel.
+   to check before sending, and a one-page **Cover letter** built the same way,
+   which also uses facts from a web search about the company and lists the pages
+   they came from.
+   Export to CSV or Excel.
 6. **Continue.** Find more jobs, retry failed boards or evaluations, or reopen a
    saved resume later from **Saved resumes**.
 
@@ -76,6 +85,7 @@ limits and the collection budget.
 | [docs/PRD.md](docs/PRD.md) | Product requirements and acceptance criteria |
 | [docs/Architecture.md](docs/Architecture.md) | How the pipeline, storage and API work |
 | [docs/stack.md](docs/stack.md) | Languages, frameworks, libraries and models used |
+| [docs/UI_DESIGN.md](docs/UI_DESIGN.md) | Colours, type, components, pages and accessibility rules for the interface |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Setup, configuration, checks, scripts, tracing |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Dated decisions and rejected proposals |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Open work |

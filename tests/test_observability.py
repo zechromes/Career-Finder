@@ -158,7 +158,7 @@ class TracingTests(unittest.TestCase):
         self.assertEqual(len(root_update["dotted_order"].split(".")), 1)
 
     def test_collection_batches_group_each_provider_and_processing_steps(self):
-        from backend.search.adaptive import collect, Stream
+        from backend.search.ingestion.adaptive import collect, Stream
 
         @tracing.stage("jobspy.search")
         def fetch(stream, budget):
@@ -178,7 +178,7 @@ class TracingTests(unittest.TestCase):
             lambda job: True,
             lambda job: True,
             lambda rows, previous: rows,
-            dict(batches=2, details=10, candidates=50, seconds=120),
+            dict(batches=2, details=10),
         )
         self.assertEqual(len(rows), 2)
         created = [call.kwargs for call in self.client.create_run.call_args_list]

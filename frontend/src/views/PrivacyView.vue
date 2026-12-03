@@ -28,9 +28,10 @@
       Restore a job or remove its dismissal preference to stop using that feedback.
     </p>
     <p>
-      OpenAI receives resume text to extract your profile and text for job embeddings. Evaluation
-      services receive profile text and job text to evaluate fit. Job search services receive search
-      terms and filters. Scanned pages are processed locally with Tesseract OCR.
+      Anthropic (Claude) receives resume text to extract your profile. OpenAI receives text for job
+      embeddings. Evaluation services receive profile text and job text to evaluate fit. Job search
+      services receive search terms and filters. Scanned pages are processed locally with Tesseract
+      OCR.
     </p>
     <p>
       Deletion prevents further updates immediately. If a provider request is already running,

@@ -97,6 +97,7 @@ def model_request(provider, model):
             "gpt": "openai",
             "claude": "anthropic",
             "gemini": "google_genai",
+            "ollama": "ollama",
         }[provider],
         "ls_model_name": model,
         "timing_unit": "seconds",

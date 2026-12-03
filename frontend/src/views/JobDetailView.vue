@@ -6,6 +6,7 @@ import { usePipelineStore } from '../stores/pipeline'
 import { jobKey, useJobsStore } from '../stores/jobs'
 import EvaluationEvidence from '../components/EvaluationEvidence.vue'
 import TailoredResume from '../components/TailoredResume.vue'
+import CoverLetter from '../components/CoverLetter.vue'
 import JobActions from '../components/JobActions.vue'
 import CompanyLogo from '../components/CompanyLogo.vue'
 import JobDescription from '../components/JobDescription.vue'
@@ -20,6 +21,7 @@ const tabs = [
   { value: 'description', label: 'Job description' },
   { value: 'evaluation', label: 'Evaluation evidence' },
   { value: 'resume', label: 'Tailored resume' },
+  { value: 'letter', label: 'Cover letter' },
 ]
 const activeTab = computed(() =>
   tabs.some((tab) => tab.value === route.query.section) ? String(route.query.section) : 'overview',
@@ -97,21 +99,21 @@ onBeforeUnmount(() => store.stop())
         class="mt-8 grid gap-6 border-y border-slate-200 py-6 text-sm sm:grid-cols-2 lg:grid-cols-4 dark:border-slate-700"
       >
         <div>
-          <dt class="text-slate-500 dark:text-slate-400">Location</dt>
+          <dt class="text-slate-600 dark:text-slate-300">Location</dt>
           <dd class="mt-2 font-medium">{{ location }}</dd>
         </div>
         <div>
-          <dt class="text-slate-500 dark:text-slate-400">Work arrangement</dt>
+          <dt class="text-slate-600 dark:text-slate-300">Work arrangement</dt>
           <dd class="mt-2 font-medium">
             {{ !job.work_type || job.work_type === 'unknown' ? 'Not specified' : job.work_type }}
           </dd>
         </div>
         <div>
-          <dt class="text-slate-500 dark:text-slate-400">Salary</dt>
+          <dt class="text-slate-600 dark:text-slate-300">Salary</dt>
           <dd class="mt-2 font-medium">{{ job.salary || 'Not specified' }}</dd>
         </div>
         <div>
-          <dt class="text-slate-500 dark:text-slate-400">Date posted</dt>
+          <dt class="text-slate-600 dark:text-slate-300">Date posted</dt>
           <dd class="mt-2 font-medium">{{ postedDate }}</dd>
         </div>
       </dl>
@@ -155,7 +157,7 @@ onBeforeUnmount(() => store.stop())
         >
       </div>
       <p v-if="job.score != null" class="mt-4 text-2xl font-bold">
-        {{ `${job.score} / 100`
+        {{ `${job.score} / 10`
         }}<span
           class="ml-3 text-sm font-normal text-slate-600 dark:text-slate-300"
           >{{
@@ -200,6 +202,15 @@ onBeforeUnmount(() => store.stop())
       tabindex="0"
     >
       <TailoredResume :job="job" :run-id="runId" />
+    </div>
+    <div
+      v-show="activeTab === 'letter'"
+      id="job-panel-letter"
+      role="tabpanel"
+      aria-labelledby="job-tab-letter"
+      tabindex="0"
+    >
+      <CoverLetter :job="job" :run-id="runId" />
     </div>
   </div>
   <p v-else-if="store.running" class="panel" role="status">

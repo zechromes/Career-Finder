@@ -6,7 +6,7 @@ import shutil
 import time
 import uuid
 from backend.schemas.resume import ResumeProfile
-from backend.search.history import missing_journal_assessments
+from backend.search.ingestion.history import missing_journal_assessments
 from backend.exports import export_jobs_excel
 from backend.cli import profile_to_context
 import backend.evaluation.service as evaluation_service

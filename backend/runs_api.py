@@ -108,7 +108,7 @@ async def stream_search_progress(run_id: str, request: Request):
 
 def _result_row(run, key):
     """The saved result row a job key (apply URL or jobId) names, or None."""
-    from backend.search.preferences import action_key
+    from backend.search.matching.preferences import action_key
 
     return next(
         (
@@ -122,14 +122,24 @@ def _result_row(run, key):
 
 
 def tailored_resume(run_id, key):
-    """Write a resume for one job from the saved profile and keep it with that job.
+    """Write a resume for one job from the saved profile and keep it with that job."""
+    from backend.profiles import tailoring
 
-    The model call happens outside the lock; the result is attached to the job afterwards.
-    """
+    return _write_for_job(run_id, key, "tailored_resume", tailoring.generate, "Tailored resume")
+
+
+def cover_letter(run_id, key):
+    """Write a cover letter for one job from the saved profile and keep it with that job."""
+    from backend.profiles import cover_letter as letters
+
+    return _write_for_job(run_id, key, "cover_letter", letters.generate, "Cover letter")
+
+
+def _write_for_job(run_id, key, field, generate, label):
+    """The model call happens outside the lock; the result is attached to the job afterwards."""
     import copy
 
     from backend.evaluation.runtime import classify_failure
-    from backend.profiles import tailoring
 
     with runs.RUNS_LOCK:
         runs.snapshot(run_id)
@@ -138,19 +148,19 @@ def tailored_resume(run_id, key):
         if row is None:
             raise HTTPException(404, "This job is not in this search's results.")
         if not run.get("profile"):
-            raise HTTPException(409, "Upload your resume before generating a tailored one.")
+            raise HTTPException(409, f"Upload your resume before generating a {label.lower()}.")
         profile, job = copy.deepcopy(run["profile"]), copy.deepcopy(row)
     try:
-        resume = tailoring.generate(profile, job)
+        result = generate(profile, job)
     except Exception as exc:
-        logging.getLogger(__name__).warning("Tailored resume failed: %s", type(exc).__name__)
+        logging.getLogger(__name__).warning("%s failed: %s", label, type(exc).__name__)
         raise HTTPException(503, str(classify_failure(exc))) from None
     with runs.RUNS_LOCK:
         row = _result_row(runs.RUNS.get(run_id, {}), key)
         if row is not None:
-            row["tailored_resume"] = resume
+            row[field] = result
             runs.persist_run(run_id)
-    return resume
+    return result
 
 
 def job_actions(run_id, update=None):
@@ -183,7 +193,7 @@ def job_actions(run_id, update=None):
                 ):
                     feedback.pop(update.key, None)
                 elif update.dismissal is not None:
-                    from backend.search.preferences import make_preference
+                    from backend.search.matching.preferences import make_preference
 
                     job = row_for(update.key)
                     if job is None:

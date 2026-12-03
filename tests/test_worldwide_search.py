@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
-from backend.search.collection import (
+from backend.search.ingestion.collection import (
     ADZUNA_COUNTRIES,
     _location_matches,
     fetch_job_vacancies,
@@ -52,7 +52,7 @@ class WorldwideSearchTests(unittest.TestCase):
             {"results": []}
         ).encode()
         with patch(
-            "backend.search.collection.urlopen", return_value=response
+            "backend.search.ingestion.boards.adzuna.urlopen", return_value=response
         ) as request, patch.dict(
             "os.environ",
             {

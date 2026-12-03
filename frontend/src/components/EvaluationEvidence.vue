@@ -147,7 +147,7 @@ const colors: Record<string, string> = {
             ? labels[model.status]
             : model.score == null
               ? labels[model.fit_category]
-              : `${model.score}/100`
+              : `${model.score}/10`
         }}</span
         ><span
           v-if="model.status === 'complete' && model.score != null"
@@ -157,8 +157,8 @@ const colors: Record<string, string> = {
       </button>
     </div>
     <p v-if="models.length" class="mt-3 text-xs text-slate-600 dark:text-slate-300">
-      Each model decides its own verdict. The overall verdict needs every model to agree;
-      disagreement or an incomplete assessment keeps it For review.
+      Each model scores the job from 1 to 10. The overall verdict comes from the average once
+      every model has finished: 8–10 Strong match, 5–7 For review, 1–4 Not recommended.
     </p>
     <div
       v-if="status === 'failed'"
@@ -282,7 +282,7 @@ const colors: Record<string, string> = {
       </div>
       <section v-for="section in sections" :key="section.title" class="mt-5">
         <h4
-          class="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+          class="mb-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"
         >
           {{ section.title }}
         </h4>
@@ -301,7 +301,7 @@ const colors: Record<string, string> = {
                 >
                 <span class="min-w-0 flex-1">
                   <span class="break-words font-medium">{{ item.requirement }}</span>
-                  <span class="ml-2 text-xs text-slate-500 dark:text-slate-400">{{
+                  <span class="ml-2 text-xs text-slate-600 dark:text-slate-300">{{
                     importanceLabels[item.importance || ''] || 'Importance unclear'
                   }}</span>
                   <span
@@ -312,7 +312,7 @@ const colors: Record<string, string> = {
                 </span>
                 <span
                   aria-hidden="true"
-                  class="mt-1 shrink-0 text-slate-400 transition-transform group-open:rotate-180 motion-reduce:transition-none"
+                  class="mt-1 shrink-0 text-slate-600 dark:text-slate-300 transition-transform group-open:rotate-180 motion-reduce:transition-none"
                   >▾</span
                 >
               </summary>
@@ -322,7 +322,7 @@ const colors: Record<string, string> = {
                     class="text-xs font-bold uppercase tracking-wide text-indigo-700 dark:text-indigo-300"
                   >
                     Job posting
-                    <span class="ml-1 font-normal normal-case tracking-normal text-slate-500">{{
+                    <span class="ml-1 font-normal normal-case tracking-normal text-slate-600 dark:text-slate-300">{{
                       item.job_evidence_verified ? '· Verified against posting' : '· Quote not verified'
                     }}</span>
                   </p>
@@ -334,18 +334,18 @@ const colors: Record<string, string> = {
                 </div>
                 <div class="min-w-0">
                   <p
-                    class="text-xs font-bold uppercase tracking-wide text-teal-700 dark:text-teal-300"
+                    class="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200"
                   >
                     Your resume
                   </p>
                   <template v-if="resumeQuotes(item).length">
                     <div v-for="(quote, quoteIndex) in resumeQuotes(item)" :key="quoteIndex" class="mt-2">
                       <blockquote
-                        class="whitespace-pre-wrap break-words border-l-2 border-teal-300 pl-3 text-sm leading-6"
+                        class="whitespace-pre-wrap break-words border-l-2 border-slate-300 dark:border-slate-600 pl-3 text-sm leading-6"
                       >
                         {{ quote }}
                       </blockquote>
-                      <p class="mt-1 pl-3 text-xs text-slate-500 dark:text-slate-400">
+                      <p class="mt-1 pl-3 text-xs text-slate-600 dark:text-slate-300">
                         {{
                           quoteVerified(item, quoteIndex)
                             ? 'Verified against resume'
@@ -356,7 +356,7 @@ const colors: Record<string, string> = {
                   </template>
                   <blockquote
                     v-else
-                    class="mt-2 whitespace-pre-wrap break-words border-l-2 border-teal-300 pl-3 text-sm leading-6"
+                    class="mt-2 whitespace-pre-wrap break-words border-l-2 border-slate-300 dark:border-slate-600 pl-3 text-sm leading-6"
                   >
                     No supporting quote recorded.
                   </blockquote>

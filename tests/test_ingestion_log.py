@@ -6,8 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
-from backend.search import ingestion_log
-from backend.search.collection import fetch_job_vacancies
+from backend.search.ingestion import ingestion_log
+from backend.search.ingestion.collection import fetch_job_vacancies
 
 
 def row(i, **extra):
@@ -25,7 +25,7 @@ def row(i, **extra):
 
 
 class IngestionLogTests(unittest.TestCase):
-    def collect(self, rows, candidates="100"):
+    def collect(self, rows):
         log = ingestion_log.IngestionLog()
         with tempfile.TemporaryDirectory() as directory, patch.dict(
             "os.environ",
@@ -34,9 +34,8 @@ class IngestionLogTests(unittest.TestCase):
                 "JOB_COLLECTION_CACHE_TTL_SECONDS": "0",
                 "JOBSPY_DESCRIPTION_CACHE_DIR": directory,
                 "JOB_COLLECTION_MAX_BATCHES": "1",
-                "JOB_COLLECTION_MAX_CANDIDATES": candidates,
             },
-        ), patch.dict("backend.search.board_cooldown._UNTIL", {}, clear=True), patch(
+        ), patch.dict("backend.search.ingestion.board_cooldown._UNTIL", {}, clear=True), patch(
             "jobspy.scrape_jobs", return_value=pd.DataFrame(rows)
         ), ingestion_log.recording(
             log
@@ -70,12 +69,11 @@ class IngestionLogTests(unittest.TestCase):
         self.assertEqual(summary["kept"], 2)
         self.assertFalse(summary["cached"])
 
-    def test_candidate_limit_drops_are_budget_losses(self):
-        kept, log = self.collect([row(i) for i in range(1, 5)], candidates="2")
-        self.assertEqual(len(kept), 2)
-        self.assertEqual(
-            {job["stage"] for job in log.dropped}, {"budget"}, log.dropped
-        )
+    def test_every_collected_job_with_a_description_is_kept(self):
+        # No candidate cap: nothing is dropped for a collection limit.
+        kept, log = self.collect([row(i) for i in range(1, 5)])
+        self.assertEqual(len(kept), 4)
+        self.assertEqual(log.dropped, [])
 
     def test_workspace_duplicates_are_counted_not_stored_and_caps_hold(self):
         log = ingestion_log.IngestionLog()
@@ -91,7 +89,7 @@ class IngestionLogTests(unittest.TestCase):
     def test_cache_hits_are_marked_and_searches_append(self):
         log = ingestion_log.IngestionLog()
         with patch(
-            "backend.search.collection.CollectionCache.collect",
+            "backend.search.ingestion.collection.CollectionCache.collect",
             return_value=([], True),
         ), ingestion_log.recording(log):
             fetch_job_vacancies(["Engineer"], ["Sydney"], ["indeed"], adaptive=True)

@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import patch, MagicMock
 from urllib.error import HTTPError
-from backend.search import seek
+from backend.search.ingestion.boards import seek
 
 
 class SeekCollectorTests(unittest.TestCase):

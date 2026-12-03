@@ -104,7 +104,7 @@ function handleKeydown(event) {
           {{ value }}
           <button
             type="button"
-            class="rounded-full hover:text-coral"
+            class="rounded-full hover:text-rose-700 dark:hover:text-rose-300"
             :aria-label="`Remove ${value}`"
             @click="removeValue(index)"
           >

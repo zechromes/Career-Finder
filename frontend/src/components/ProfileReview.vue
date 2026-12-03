@@ -246,16 +246,6 @@ function confirm() {
             <option :value="0">Any time</option>
           </select></label
         >
-        <label
-          ><span class="field-label">Semantic shortlist size</span
-          ><select v-model="store.preferences.top_k" class="field">
-            <option :value="-1">Automatic (all up to 200 jobs, else top 100)</option>
-            <option :value="15">Top 15 matches</option>
-            <option :value="50">Top 50 matches</option>
-            <option :value="100">Top 100 matches</option>
-            <option :value="0">All retrieved jobs</option>
-          </select></label
-        >
         <ChipInput v-model="store.preferences.exclusions" label="Exclude title or company terms" />
         <fieldset>
           <legend class="field-label">Job boards</legend>

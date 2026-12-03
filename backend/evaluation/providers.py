@@ -1,7 +1,7 @@
 """Provider models, structured assessments, and bounded request execution."""
 
 from backend.observability import stage, submit, mark
-from backend.evaluation.telemetry import model_request, streaming_options
+from backend.evaluation.telemetry import model_request
 from backend.evaluation.structured_output import (
     required_output_schema,
     validate_assessment_response,
@@ -15,7 +15,11 @@ import time
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
-from backend.evaluation.candidate_fit import RECRUITER_PROMPT, enforce_experience_fit
+from backend.evaluation.candidate_fit import (
+    RECRUITER_PROMPT,
+    enforce_experience_fit,
+    fit_category_from_score,
+)
 from backend.evaluation.runtime import (
     EvaluationFailure,
     GeminiRequestPolicy,
@@ -24,21 +28,13 @@ from backend.evaluation.runtime import (
     retry_invalid_assessment,
 )
 
-EVALUATION_DEFAULTS = {
-    "gemini": "gemini-4-argon",
-    "claude": "claude-sonnet-5-5",
-    "gpt": "gpt-6.1-sol",
-}
-
-
-# Resolve the provider model override without changing provider identity.
-def evaluation_model_id(provider):
-    if provider not in EVALUATION_DEFAULTS:
-        raise ValueError("Evaluation provider must be gemini, claude or gpt.")
-    return (
-        os.getenv(f"{provider.upper()}_EVALUATION_MODEL")
-        or EVALUATION_DEFAULTS[provider]
-    )
+from backend.models import (  # noqa: F401 create_evaluation_llm, PLAYGROUND_DEFAULTS: compatibility exports.
+    EVALUATION_DEFAULTS,
+    PLAYGROUND_DEFAULTS,
+    evaluation_model_id,
+    evaluation_reasoning_options,
+    evaluation_llm as create_evaluation_llm,
+)
 
 
 # Expose provider labels and configured model IDs to the interface.
@@ -59,7 +55,7 @@ def evaluation_model_options():
 
 
 # Validate one provider’s assessment before deterministic scoring and result merging.
-from backend.schemas.evaluation import JobEvaluation  # Compatibility export.
+from backend.schemas.evaluation import AssessmentOutput, JobEvaluation  # JobEvaluation: compatibility export.
 
 
 def _evaluate_concurrently(
@@ -99,62 +95,6 @@ def _evaluate_concurrently(
             if on_progress:
                 on_progress(successful, failed, len(jobs))
     return [result for result in results if result is not None]
-
-
-def evaluation_reasoning_options(provider):
-    """Lower reasoning for the selected models without breaking legacy overrides."""
-    model = evaluation_model_id(provider)
-    if provider == "gpt" and model == "gpt-6.1-sol":
-        return {"reasoning_effort": "low"}
-    if provider == "gemini" and model in {"gemini-3.6-flash", "gemini-4-argon"}:
-        return {"thinking_level": "low"}
-    return {}
-
-
-def create_evaluation_llm(provider):
-    """Select the evaluation provider independently of the resume model."""
-    if provider == "gemini":
-        from langchain_google_genai import ChatGoogleGenerativeAI
-
-        return ChatGoogleGenerativeAI(
-            model=evaluation_model_id(provider),
-            **streaming_options(provider),
-            **evaluation_reasoning_options(provider),
-            # Gemini uses fixed sampling defaults; omit unsupported overrides.
-            # The shared policy controls retries and cooldown, avoiding a
-            # separate retry burst from each concurrent SDK request.
-            timeout=90.0,
-            max_retries=0,
-        )
-    if provider == "claude":
-        from langchain_anthropic import ChatAnthropic
-
-        return ChatAnthropic(
-            model=evaluation_model_id(provider),
-            **streaming_options(provider),
-            # Adaptive thinking counts toward max_tokens, and each requirement can
-            # list several resume quotes; 16,000 is the safe non-streaming ceiling.
-            default_request_timeout=180.0,
-            max_retries=1,
-            max_tokens=16000,
-        )
-    if provider == "gpt":
-        from langchain_openai import ChatOpenAI
-
-        try:
-            timeout = min(
-                600, max(30, int(os.getenv("GPT_EVALUATION_TIMEOUT_SECONDS", "180")))
-            )
-        except ValueError:
-            timeout = 180
-        return ChatOpenAI(
-            model=evaluation_model_id(provider),
-            **streaming_options(provider),
-            timeout=float(timeout),
-            max_retries=1,
-            **evaluation_reasoning_options(provider),
-        )
-    raise ValueError("Evaluation provider must be gemini, claude or gpt.")
 
 
 # Failures that mean a provider cannot evaluate at all right now. Timeouts and
@@ -238,7 +178,7 @@ def evaluate_jobs(
     """
     from langchain_core.prompts import ChatPromptTemplate
 
-    if provider not in EVALUATION_DEFAULTS:
+    if provider not in PLAYGROUND_DEFAULTS:
         raise ValueError("Evaluation provider must be gemini, claude or gpt.")
     if not jobs:
         return []
@@ -251,7 +191,7 @@ def evaluate_jobs(
             int(
                 os.getenv(
                     f"{provider.upper()}_EVALUATION_WORKERS",
-                    "2" if provider == "gemini" else "4",
+                    {"gemini": "2", "ollama": "1"}.get(provider, "4"),
                 )
             ),
         ),
@@ -264,13 +204,11 @@ def evaluate_jobs(
     llm = create_evaluation_llm(provider)
     structured_llm = llm.with_structured_output(
         (
-            required_output_schema(JobEvaluation)
-            if provider in {"claude", "gpt"}
-            else JobEvaluation
+            required_output_schema(AssessmentOutput)
+            if provider in {"claude", "gpt", "ollama"}
+            else AssessmentOutput
         ),
-        **(
-            {"method": "json_schema"} if provider in {"gemini", "claude", "gpt"} else {}
-        ),
+        method="json_schema",
         **({"include_raw": True} if provider == "claude" else {}),
         **({"strict": True} if provider == "gpt" else {}),
     )
@@ -283,14 +221,7 @@ def evaluate_jobs(
     # the candidate and one job at a time.
     prompt = ChatPromptTemplate.from_messages(
         [
-            (
-                "system",
-                RECRUITER_PROMPT
-                + "\nThe shared requirements are authoritative. Evaluate exactly one verdict per requirement_id. "
-                "Copy requirement_id, requirement, importance, job_quote, section and type exactly. "
-                "Do not add, omit, split, merge or reclassify criteria. Unclear importance is not mandatory. "
-                "Responsibilities alone do not establish prior employment prerequisites.\n",
-            ),
+            ("system", RECRUITER_PROMPT),
             (
                 "human",
                 "<candidate_evidence>\n{resume}\n</candidate_evidence>\n"
@@ -338,7 +269,7 @@ def evaluate_jobs(
                 )
             try:
                 return align_assessment(
-                    validate_assessment_response(result, JobEvaluation), requirements
+                    validate_assessment_response(result, AssessmentOutput), requirements
                 )
             except EvaluationFailure as exc:
                 correction = (
@@ -366,7 +297,7 @@ def evaluate_jobs(
                     else {}
                 ),
                 "prompt": prompt.pretty_repr(),
-                "schema": JobEvaluation.model_json_schema(),
+                "schema": AssessmentOutput.model_json_schema(),
                 "policy": "shared-requirements-v1",
             },
             JobEvaluation,
@@ -377,9 +308,10 @@ def evaluate_jobs(
         )
 
         evaluation = align_assessment(evaluation, requirements)
-        # The model decides the category; it returns no score. The code rubric below,
+        # The model returns a 1-10 score and the verdict is its band. The code rubric below,
         # with its seniority/experience guards, is saved only to compare against labels.
-        score, fit_category = None, evaluation.fit_category
+        evaluation.fit_category = fit_category_from_score(evaluation.fit_score)
+        score, fit_category = evaluation.fit_score, evaluation.fit_category
         mismatch_reason = (
             "" if fit_category == "strong_match" else evaluation.mismatch_reason
         )
@@ -408,7 +340,7 @@ def evaluate_jobs(
                 str(job.metadata.get("url") or (title + company)).encode()
             ).hexdigest()[:24],
             "score": score,
-            "score_method": "model-decision-v1",
+            "score_method": "model-score-v1",
             "rubric_score": rubric_score,
             "rubric_category": rubric_category,
             "rubric_reason": rubric_reason,
