@@ -48,9 +48,9 @@ const uploadViews = computed(() => [
 const uploadView = ref('profile')
 // Empty uses the configured upload model; a lighter one can be compared on the same resume.
 const uploadModel = ref('')
-const uploadPipeline = ref<'current' | 'fast' | 'structured'>('current')
-// Models to compare: claude-* uses the Anthropic key, gemini-* the Google key, the rest
-// OpenAI. Any model ID those keys can use may be typed instead.
+const uploadPipeline = ref<'fast' | 'structured'>('structured')
+// Models to compare: claude-* uses the Anthropic key, ollama/<name> a local Ollama model,
+// the rest OpenAI. Any model ID those can use may be typed instead.
 const LIGHT_MODELS = [
   'gpt-4o-mini',
   'gpt-4.1-mini',
@@ -59,10 +59,7 @@ const LIGHT_MODELS = [
   'gpt-5.4-nano',
   'claude-haiku-5-5',
   'claude-sonnet-5-5',
-  'gemini-3.5-flash-lite',
-  'gemini-3.8-flash',
-  'gemini-4-argon',
-  'gemini-4-hydrogen',
+  'ollama/qwen2.5',
 ]
 const modelSuggestions = ref(LIGHT_MODELS)
 api<S['ModelOption'][]>('/api/models/resume')
@@ -494,9 +491,8 @@ async function runGeneration() {
         <label class="field-label"
           >Pipeline
           <select v-model="uploadPipeline" class="field" aria-describedby="upload-model-hint">
-            <option value="current">Current: one call</option>
-            <option value="fast">Fast: sections in parallel</option>
             <option value="structured">Structured: RAG schema</option>
+            <option value="fast">Fast: sections in parallel</option>
           </select>
         </label>
         <label class="field-label"
@@ -505,7 +501,7 @@ async function runGeneration() {
             v-model="uploadModel"
             list="upload-model-suggestions"
             class="field"
-            :placeholder="uploadPipeline === 'fast' ? 'gpt-4o-mini' : 'Configured model'"
+            placeholder="Configured model"
             autocomplete="off"
             spellcheck="false"
             aria-describedby="upload-model-hint"
@@ -523,15 +519,13 @@ async function runGeneration() {
             then adds skill groups, target roles and career level. Years come from the paid-job
             dates.
           </template>
-          <template v-else-if="uploadPipeline === 'structured'">
+          <template v-else>
             One call fills the schema in docs/Resume_extraction_structure.md (filters, retrieval,
             evaluation context); it is mapped onto the profile so later stages still run.
           </template>
-          <template v-else>
-            Leave the model empty for the configured one, or try another: claude-* models use your
-            Anthropic key and gemini-* models your Google key (Settings).
-          </template>
-          Real uploads keep the current pipeline.
+          Leave the model empty for the configured one, or try another: claude-* models use your
+          Anthropic key (Settings) and ollama/&lt;name&gt; models run locally in Ollama. Real
+          uploads use the structured pipeline.
         </p>
       </form>
       <template v-if="uploaded">

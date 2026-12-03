@@ -9,6 +9,7 @@ import { fitChipClass, fitLabel } from '../utils/fitCategory'
 import type { Job } from '../types/domain'
 import JobActions from './JobActions.vue'
 import CompanyLogo from './CompanyLogo.vue'
+import { CalendarIcon, MapPinIcon } from '@heroicons/vue/24/outline'
 const props = defineProps<{ job: Job; runId?: string; expanded?: boolean }>()
 const titleId = useId()
 const requirementGroups = computed(() => groupRequirements(props.job.candidate_requirements || []))
@@ -37,45 +38,28 @@ const posted = computed(() => {
 <template>
   <article
     :aria-labelledby="titleId"
-    class="job-card flex min-w-0 flex-col rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-sm transition-shadow hover:shadow-md focus-within:ring-2 focus-within:ring-indigo-400 sm:p-6"
+    class="job-card flex min-w-0 flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm transition-colors duration-150 hover:border-indigo-300 dark:hover:border-indigo-700 focus-within:ring-2 focus-within:ring-indigo-400 sm:p-6"
   >
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <span
-        class="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-1 text-xs text-slate-700 dark:text-slate-200"
-        >{{ job.source || 'Unknown source' }}</span
-      ><span class="text-xs text-slate-600 dark:text-slate-300">{{ posted }}</span
-      ><JobActions :job="job" />
-    </div>
-    <div class="mt-4 flex items-start gap-3">
+    <div class="flex items-start gap-3">
       <CompanyLogo :company="job.company" :src="job.company_logo" />
-      <div class="min-w-0">
-        <h3 :id="titleId" class="break-words text-xl font-semibold leading-7">
+      <div class="min-w-0 flex-1">
+        <h3 :id="titleId" class="break-words text-lg font-semibold leading-6">
           <RouterLink
             v-if="runId"
             :to="{ path: `/run/${runId}/job`, query: { job: jobKey(job) } }"
-            class="text-indigo-700 underline-offset-4 hover:underline dark:text-indigo-300"
+            class="text-slate-900 underline-offset-4 hover:text-indigo-700 hover:underline dark:text-slate-100 dark:hover:text-indigo-300"
             >{{ job.title }}</RouterLink
           ><template v-else>{{ job.title }}</template>
         </h3>
-        <p class="mt-1 font-medium text-slate-700 dark:text-slate-200">
+        <p class="mt-0.5 text-sm font-medium text-slate-700 dark:text-slate-200">
           {{ job.company || 'Company unavailable' }}
         </p>
       </div>
+      <JobActions :job="job" />
     </div>
-    <p class="mt-1 text-sm text-slate-600 dark:text-slate-300">
-      {{ location }} ·
-      {{
-        !job.work_type || job.work_type === 'unknown'
-          ? 'Work arrangement not specified'
-          : job.work_type
-      }}
-    </p>
-    <p class="mt-2 text-xs text-slate-600 dark:text-slate-300">
-      Date added: <DateAdded :value="job.added_at" />
-    </p>
     <div class="mt-4 flex flex-wrap items-center gap-2">
       <span
-        class="rounded-lg px-3 py-1 text-sm font-semibold"
+        class="rounded-full px-3 py-1 text-sm font-semibold"
         :class="fitChipClass(job.fit_category)"
         ><template v-if="job.score != null"
           >{{ Object.keys(job.model_evaluations || {}).length ? 'Average ' : '' }}{{ job.score }}/10
@@ -87,9 +71,31 @@ const posted = computed(() => {
         >Not verified</span
       >
     </div>
+    <ul class="mt-4 space-y-1.5 text-sm text-slate-600 dark:text-slate-300">
+      <li class="flex items-start gap-2">
+        <MapPinIcon class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <span
+          >{{ location }} ·
+          {{
+            !job.work_type || job.work_type === 'unknown'
+              ? 'Work arrangement not specified'
+              : job.work_type
+          }}</span
+        >
+      </li>
+      <li class="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <CalendarIcon class="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>{{ posted }}</span>
+        <span
+          class="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs text-slate-700 dark:text-slate-200"
+          >{{ job.source || 'Unknown source' }}</span
+        >
+      </li>
+      <li class="pl-6 text-xs">Date added: <DateAdded :value="job.added_at" /></li>
+    </ul>
     <details
       :open="expanded"
-      class="mt-5 rounded-xl border border-slate-200 px-4 text-sm dark:border-slate-700"
+      class="mt-5 rounded-xl border border-slate-200 px-4 text-sm dark:border-slate-800"
     >
       <summary
         :aria-label="`Assessment details for ${job.title} at ${job.company}`"
@@ -169,7 +175,7 @@ const posted = computed(() => {
         </section>
       </div>
     </details>
-    <div class="mt-5 border-t border-slate-100 pt-5 dark:border-slate-800">
+    <div class="mt-auto pt-5">
       <a
         v-if="url"
         :href="url"

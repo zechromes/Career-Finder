@@ -3,392 +3,47 @@ from backend.observability import stage, submit, mark
 from backend.search.embedding_cache import CachedJobEmbeddings
 from backend.search.collection_cache import CollectionCache
 from backend.search import board_cooldown, ingestion_log
+from backend import models
 from backend.paths import JOB_EMBEDDING_CACHE_DIR
-from collections import defaultdict
-from difflib import SequenceMatcher
 from backend.search.embedding_text import job_embedding_text
 import os
 import logging
 import time
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
-from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-from urllib.request import Request, urlopen
 import json
 
 load_dotenv()
 
 
-def _text_value(item: dict, *keys: str, default: str = "") -> str:
-    """Read the first useful text value across actor-specific field names."""
-    for key in keys:
-        value = item.get(key)
-        if isinstance(value, list):
-            parts = []
-            for part in value:
-                if isinstance(part, dict):
-                    part = part.get("label") or part.get("name") or part.get("text")
-                if part:
-                    parts.append(str(part))
-            value = ", ".join(parts)
-        elif isinstance(value, dict):
-            value = (
-                value.get("label")
-                or value.get("name")
-                or value.get("text")
-                or value.get("location")
-            )
-        if value:
-            return str(value).strip()
-    return default
-
-
-def _description_value(item):
-    """Prefer the richest description across board-specific response fields."""
-    values = [
-        _text_value(item, key)
-        for key in (
-            "description",
-            "jobDescription",
-            "jobDescriptionText",
-            "descriptionText",
-            "descriptionHtml",
-            "description_html",
-            "job_description",
-            "job_description_html",
-        )
-    ]
-    return max(values, key=lambda value: len(re.sub(r"<[^>]+>", "", value)), default="")
-
-
-def _posted_value(item: dict) -> str:
-    """Read common publication-date fields from different job sources."""
-    return _text_value(
-        item,
-        "posted_at",
-        "postedAt",
-        "date_posted",
-        "datePosted",
-        "publishedAt",
-        "published",
-        "published_date",
-        "listingDate",
-        "posted",
-        "created",
-        "createdAt",
-        "date",
-    )
-
-
-def _parse_posted_at(posted_at: str) -> datetime | None:
-    """Parse absolute and relative dates returned by job-board scrapers."""
-    if not posted_at:
-        return None
-    text = posted_at.strip().lower()
-    try:
-        posted = datetime.fromisoformat(text.replace("z", "+00:00"))
-    except ValueError:
-        try:
-            posted = parsedate_to_datetime(text)
-        except (TypeError, ValueError, OverflowError):
-            now = datetime.now(timezone.utc)
-            if text in {"today", "just now", "just posted"}:
-                return now
-            if text == "yesterday":
-                return now - timedelta(days=1)
-            match = re.search(r"(\d+)\s*(minute|hour|day|week|month)s?\s*ago", text)
-            if match:
-                amount = int(match.group(1))
-                unit = match.group(2)
-                delta = {
-                    "minute": timedelta(minutes=amount),
-                    "hour": timedelta(hours=amount),
-                    "day": timedelta(days=amount),
-                    "week": timedelta(weeks=amount),
-                    "month": timedelta(days=amount * 30),
-                }[unit]
-                return now - delta
-            return None
-    if posted.tzinfo is None:
-        posted = posted.replace(tzinfo=timezone.utc)
-    return posted.astimezone(timezone.utc)
-
-
-def _is_recent(posted_at: str, days_old: int) -> bool:
-    """Return true when a source date is inside the selected age window."""
-    posted = _parse_posted_at(posted_at)
-    if posted is None:
-        # Keep undated records because some boards omit publication metadata.
-        return True
-    # Compare calendar days: JobSpy gives date-only values (midnight), so a job
-    # listed 7 days ago would otherwise fall hours outside a 7-day window.
-    return posted.date() >= (datetime.now(timezone.utc) - timedelta(days=days_old)).date()
-
-
-def _newest_first(jobs: list[dict]) -> list[dict]:
-    """Put dated postings first while keeping undated records at the end."""
-    return sorted(
-        jobs,
-        key=lambda job: _parse_posted_at(job.get("posted_at", ""))
-        or datetime.min.replace(tzinfo=timezone.utc),
-        reverse=True,
-    )
-
-
-@stage("jobs.filter_age")
-def _filter_recent_jobs(jobs: list[dict], days_old: int) -> list[dict]:
-    """Apply the requested posting-age filter after source normalization."""
-    if days_old == 0:
-        return jobs
-    recent = [job for job in jobs if _is_recent(job.get("posted_at", ""), days_old)]
-    if ingestion_log.active():
-        kept = {id(job) for job in recent}
-        for job in jobs:
-            if id(job) not in kept:
-                ingestion_log.drop(job, "filter", "posted too long ago")
-    removed = len(jobs) - len(recent)
-    if removed:
-        print(f"Removed {removed} jobs older than {days_old} day(s).")
-    return recent
-
-
-# Recognize location inputs that request unrestricted geographic collection.
-def _worldwide(locations: list[str]) -> bool:
-    return not any(location.strip() for location in locations) or any(
-        location.strip().casefold() == "worldwide" for location in locations
-    )
-
-
-def _location_matches(job_location: str, requested_locations: list[str]) -> bool:
-    from backend.search.locations import location_matches
-
-    return location_matches(job_location, requested_locations)
-
-
-@stage("jobs.filter_location")
-def _filter_requested_locations(
-    jobs: list[dict], requested_locations: list[str]
-) -> list[dict]:
-    """Remove provider spillover before jobs are embedded or evaluated."""
-    filtered = [
-        job
-        for job in jobs
-        if _location_matches(job.get("location", ""), requested_locations)
-    ]
-    removed = len(jobs) - len(filtered)
-    if removed:
-        print(
-            f"Removed {removed} jobs with unmatched or unknown locations before vectorization."
-        )
-    return filtered
-
-
-def _canonical_url(value: str) -> str:
-    """Remove tracking parameters so the same posting has one identity."""
-    value = (value or "").strip()
-    if not value or value.lower().startswith("no url"):
-        return ""
-    try:
-        parts = urlsplit(value)
-        if not parts.netloc:
-            return value.lower().rstrip("/")
-        query = [
-            (key, val)
-            for key, val in parse_qsl(parts.query, keep_blank_values=True)
-            if not key.lower().startswith(("utm_", "trk", "ref", "source"))
-        ]
-        return urlunsplit(
-            (
-                parts.scheme.lower(),
-                parts.netloc.lower(),
-                parts.path.rstrip("/"),
-                urlencode(query),
-                "",
-            )
-        )
-    except ValueError:
-        return value.lower().rstrip("/")
-
-
-def _job_key(job: dict) -> str:
-    """Build a stable key, preferring the source URL over text fields."""
-    url = _canonical_url(job.get("url", ""))
-    if url:
-        return f"url:{url}"
-    fields = (job.get("title", ""), job.get("company", ""), job.get("location", ""))
-    return "text:" + "|".join(
-        re.sub(r"\s+", " ", str(field)).strip().lower() for field in fields
-    )
-
-
-_COMPANY_SUFFIX = re.compile(
-    r"\b(pty|ltd|limited|inc|incorporated|llc|plc|corp|corporation|co|group)\b"
+# Re-exported: callers and tests import these from collection.
+from backend.search.postings import (  # noqa: F401
+    _text_value,
+    _description_value,
+    _posted_value,
+    _parse_posted_at,
+    _is_recent,
+    _newest_first,
+    _filter_recent_jobs,
+    _worldwide,
+    _location_matches,
+    _filter_requested_locations,
+    _canonical_url,
+    _job_key,
+    _COMPANY_SUFFIX,
+    _board_identity,
+    same_job_on_two_boards,
+    card_duplicate,
+    deduplicate_jobs,
 )
-
-
-def _board_identity(row: dict) -> tuple[str, str, str]:
-    normalize = lambda value: " ".join(re.sub(r"[^\w]+", " ", str(value).casefold()).split())
-    company = " ".join(_COMPANY_SUFFIX.sub(" ", normalize(row.get("company", ""))).split())
-    city = normalize(str(row.get("location", "")).split(",")[0])
-    return company, normalize(row.get("title", "")), city
-
-
-def same_job_on_two_boards(a: dict, b: dict) -> bool:
-    """Same company (legal suffix ignored), title and city on two different boards.
-
-    Boards format one posting differently, so descriptions rarely match. Two identical
-    openings at one employer and city would merge, but only when one comes from each
-    board; within a board, distinct links always stay separate."""
-    boards = a.get("source_platform"), b.get("source_platform")
-    if not all(boards) or boards[0] == boards[1]:
-        return False
-    (company, title, city), (other_company, other_title, other_city) = (
-        _board_identity(a),
-        _board_identity(b),
-    )
-    # "Sydney" matches "Sydney NSW".
-    return bool(
-        company
-        and title
-        and city
-        and other_city
-        and (company, title) == (other_company, other_title)
-        and (city.startswith(other_city) or other_city.startswith(city))
-    )
-
-
-def card_duplicate(job: dict, others: list[dict]) -> dict | None:
-    """Before a description is fetched: a kept posting from another board for the same job."""
-    return next(
-        (other for other in others if other.get("description") and same_job_on_two_boards(job, other)),
-        None,
-    )
-
-
-def deduplicate_jobs(jobs: list[dict]) -> list[dict]:
-    """Keep one copy of each posting returned by overlapping searches."""
-    unique = {}
-    for job in jobs:
-        key = _job_key(job)
-        existing = unique.get(key)
-        # Prefer the record with a real description or URL when two records
-        # have the same fallback identity.
-        if existing is None or len(job.get("description", "")) > len(
-            existing.get("description", "")
-        ):
-            unique[key] = job
-    # Cross-board duplicates need matching role/employer/location plus highly
-    # similar descriptions. Do not merge distinct openings on title alone.
-    grouped = {}
-    for job in unique.values():
-        normalize = lambda value: re.sub(r"[^\w]+", " ", str(value).casefold()).strip()
-        identity = tuple(
-            normalize(job.get(field, "")) for field in ("company", "title", "location")
-        )
-        description = normalize(job.get("description", ""))
-        group = grouped.setdefault(identity, [])
-        duplicate = next(
-            (
-                existing
-                for existing in group
-                if all(identity)
-                and len(description) >= 100
-                and SequenceMatcher(
-                    None,
-                    description,
-                    normalize(existing.get("description", "")),
-                    autojunk=False,
-                ).ratio()
-                >= 0.95
-            ),
-            None,
-        )
-        if duplicate is None:
-            group.append(job)
-        elif len(job.get("description", "")) > len(duplicate.get("description", "")):
-            group[group.index(duplicate)] = job
-    result = []
-    # Only postings with the same company and title can be one job on two boards.
-    candidates = defaultdict(list)
-    for job in (job for group in grouped.values() for job in group):
-        key = _board_identity(job)[:2]
-        position = next(
-            (i for i in candidates[key] if same_job_on_two_boards(job, result[i])), None
-        )
-        if position is None:
-            candidates[key].append(len(result))
-            result.append(job)
-        elif len(job.get("description", "")) > len(result[position].get("description", "")):
-            result[position] = job
-    removed = len(jobs) - len(result)
-    if removed:
-        print(f"Removed {removed} duplicate job postings before matching.")
-    return result
-
-
-# Adzuna exposes separate job indexes per country, without a global endpoint.
-ADZUNA_COUNTRIES = {
-    "at": "Austria",
-    "au": "Australia",
-    "be": "Belgium",
-    "br": "Brazil",
-    "ca": "Canada",
-    "ch": "Switzerland",
-    "de": "Germany",
-    "es": "Spain",
-    "fr": "France",
-    "gb": "United Kingdom",
-    "in": "India",
-    "it": "Italy",
-    "mx": "Mexico",
-    "nl": "Netherlands",
-    "nz": "New Zealand",
-    "pl": "Poland",
-    "sg": "Singapore",
-    "us": "United States",
-    "za": "South Africa",
-}
-
-
-def _country_for_location(location: str, default: str | None = "") -> str | None:
-    """Map a location to a two-letter country code (Adzuna's country path).
-
-    A country named in any comma part wins, for example "Berlin, Germany". When
-    nothing matches, `default` is returned; the empty-string default keeps the
-    configured fallback (ADZUNA_COUNTRY, else Australia).
-    """
-    text = location.lower()
-    names = {name.casefold(): code for code, name in ADZUNA_COUNTRIES.items()}
-    for part in reversed([part.strip() for part in text.split(",")]):
-        if part in names:
-            return names[part]
-    country_codes = {
-        "au": ("australia", "sydney", "melbourne", "brisbane", "perth", "adelaide"),
-        "us": (
-            "united states",
-            "usa",
-            "florida",
-            "new york",
-            "california",
-            "texas",
-            "seattle",
-            "chicago",
-        ),
-        "gb": ("united kingdom", "uk", "england", "london", "manchester"),
-        "ca": ("canada", "toronto", "vancouver", "montreal"),
-        "nz": ("new zealand", "auckland", "wellington"),
-        "sg": ("singapore",),
-    }
-    for code, terms in country_codes.items():
-        if any(term in text for term in terms):
-            return code
-    if default == "":
-        return os.getenv("ADZUNA_COUNTRY", "au").lower()
-    return default
+from backend.search.adzuna import (  # noqa: F401
+    ADZUNA_COUNTRIES,
+    _adzuna_page,
+    _country_for_location,
+    _fetch_adzuna_jobs,
+)
 
 
 def _group_apify_locations(locations: list[str]) -> list[tuple[str, list[str]]]:
@@ -406,118 +61,6 @@ def _group_apify_locations(locations: list[str]) -> list[tuple[str, list[str]]]:
             "locations"
         ].append(location)
     return [(group["search_location"], group["locations"]) for group in groups.values()]
-
-
-def _adzuna_page(
-    query, location, country, page, size, remote, posted_days_old, label=""
-):
-    """One page of Adzuna results; descriptions are Adzuna's snippet, not full text."""
-    params = {
-        "app_id": os.getenv("ADZUNA_APP_ID"),
-        "app_key": os.getenv("ADZUNA_APP_KEY"),
-        "results_per_page": min(max(size, 1), 50),
-        "what": f"{query} remote" if remote else query,
-        "content-type": "application/json",
-        "sort_by": "date",
-    }
-    if location:
-        params["where"] = location
-    if posted_days_old:
-        params["max_days_old"] = posted_days_old
-    endpoint = (
-        f"https://api.adzuna.com/v1/api/jobs/{country}/search/{page}?{urlencode(params)}"
-    )
-    request = Request(endpoint, headers={"User-Agent": "CareerTracker/1.0"})
-    with urlopen(request, timeout=20) as response:
-        payload = json.loads(response.read().decode("utf-8"))
-    label = label or location
-    return [
-        {
-            "title": _text_value(item, "title", default="Unknown Title"),
-            "company": _text_value(
-                item.get("company", {}), "display_name", default="Unknown Company"
-            ),
-            "location": _text_value(
-                item.get("location", {}), "display_name", default=label
-            ),
-            "description": _description_value(item),
-            "company_logo": _text_value(
-                item, "company_logo", "companyLogo", "companyLogoUrl", "logoUrl"
-            ),
-            "url": _text_value(item, "redirect_url", default="No URL provided"),
-            "source_platform": "adzuna",
-            "requested_location": location or label,
-            "posted_at": _posted_value(item),
-        }
-        for item in payload.get("results", [])
-    ]
-
-
-def _fetch_adzuna_jobs(
-    queries: list[str],
-    locations: list[str],
-    n_result: int,
-    remote: bool,
-    posted_days_old: int,
-    on_progress=None,
-    on_error=None,
-    should_cancel=None,
-) -> list[dict]:
-    """Fetch jobs through Adzuna's JSON API without starting scraper actors."""
-    app_id = os.getenv("ADZUNA_APP_ID")
-    app_key = os.getenv("ADZUNA_APP_KEY")
-    if not app_id or not app_key:
-        raise ValueError(
-            "Set ADZUNA_APP_ID and ADZUNA_APP_KEY to use the Adzuna search provider."
-        )
-
-    worldwide = _worldwide(locations)
-    search_locations = list(ADZUNA_COUNTRIES) if worldwide else locations
-
-    # Fetch one configured search unit so failures can be isolated from other sources.
-    def fetch_one(query: str, location: str) -> list[dict]:
-        if should_cancel and should_cancel():
-            return []
-        country = location if worldwide else _country_for_location(location)
-        return _adzuna_page(
-            query,
-            "" if worldwide else location,
-            country,
-            1,
-            n_result,
-            remote,
-            posted_days_old,
-            label=ADZUNA_COUNTRIES[location] if worldwide else location,
-        )
-
-    jobs = []
-    with ThreadPoolExecutor(
-        max_workers=min(8, max(1, len(queries) * len(search_locations)))
-    ) as executor:
-        futures = [
-            submit(executor, fetch_one, query, location)
-            for query in queries
-            for location in search_locations
-        ]
-        for future in as_completed(futures):
-            if should_cancel and should_cancel():
-                for pending in futures:
-                    pending.cancel()
-                break
-            try:
-                jobs.extend(future.result())
-                if on_progress:
-                    on_progress(len(deduplicate_jobs(jobs)))
-            except Exception:
-                if on_error:
-                    on_error(
-                        "A job search failed. Partial results are retained; retry scraping to try again."
-                    )
-                else:
-                    raise
-    jobs = deduplicate_jobs(jobs)
-    jobs = _filter_requested_locations(jobs, locations)
-    return _newest_first(_filter_recent_jobs(jobs, posted_days_old))
 
 
 def _jobspy_countries(location: str, site: str) -> list[str]:
@@ -1467,8 +1010,6 @@ def vectorize_jobs_to_db(
     """Embed each job description and store the job documents in ChromaDB."""
     from langchain_chroma import Chroma
     from langchain_core.documents import Document
-    from langchain_openai import OpenAIEmbeddings
-
     documents = [
         Document(page_content=text, metadata=metadata)
         for text, metadata in map(vector_record, jobs)
@@ -1476,7 +1017,7 @@ def vectorize_jobs_to_db(
 
     # Convert all job documents into vectors and persist them for Phase 3.
     embeddings = CachedJobEmbeddings(
-        OpenAIEmbeddings(model="text-embedding-3-small"),
+        models.embeddings(),
         os.getenv("JOB_EMBEDDING_CACHE_DIR", str(JOB_EMBEDDING_CACHE_DIR)),
     )
 

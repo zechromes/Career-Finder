@@ -30,6 +30,6 @@ function toggle() {
   >
     <SunIcon v-if="dark" class="h-5 w-5" aria-hidden="true" />
     <MoonIcon v-else class="h-5 w-5" aria-hidden="true" />
-    <span>{{ dark ? 'Light theme' : 'Dark theme' }}</span>
+    <span class="hidden sm:inline">{{ dark ? 'Light theme' : 'Dark theme' }}</span>
   </button>
 </template>

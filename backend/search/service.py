@@ -202,35 +202,9 @@ def execute_job_search(run_id, resume_path, options):
                 },
             )
         runs.check_running(run_id)
-        exclusions = [
-            value.lower() for value in options.get("exclusions", []) if value.strip()
-        ]
-        from backend.search.filters import work_arrangement, matches_seniority
-
         work_type = options.get("work_type", "any")
         seniority = options.get("seniority", "auto")
-
-        def eligible(job):
-            reason = ""
-            if any(
-                value
-                in (
-                    str(job.get("title", "")) + " " + str(job.get("company", ""))
-                ).lower()
-                for value in exclusions
-            ):
-                reason = "excluded term"
-            elif work_type != "any" and work_arrangement(job) != work_type:
-                reason = "work arrangement does not match"
-            elif seniority not in {"auto", "any"} and not matches_seniority(
-                job.get("title", ""), seniority
-            ):
-                reason = "seniority does not match"
-            if reason:
-                ingestion.drop(job, "filter", reason)
-            return not reason
-
-        jobs = [job for job in jobs if eligible(job)]
+        jobs = _drop_ineligible(jobs, options, ingestion)
         if append:
             unseen = unseen_postings(jobs, seen_postings)
             with ingestion_log.recording(ingestion):
@@ -254,52 +228,11 @@ def execute_job_search(run_id, resume_path, options):
                 "Job boards are busy right now. Try again in a few minutes."
             )
             runs.update_run(run_id, scrape_errors=list(scrape_errors))
-        # A duplicate-only search completes without clearing the earlier result snapshot.
-        if append and not jobs:
-            runs.update_run(
-                run_id,
-                phase=4,
-                status="error" if scrape_errors else "complete",
-                error=(
-                    "Job searches failed. Retry finding more jobs."
-                    if scrape_errors
-                    else None
-                ),
-                last_search_added=0,
-                jobs_found=previous.get("jobs_found", 0),
-                message=(
-                    "Job searches failed; your previous results are still available."
-                    if scrape_errors
-                    else f"No new jobs were found; {len(ingestion.workspace)} already in your "
-                    "results were skipped. Your previous results are still available."
-                ),
-            )
-            if not scrape_errors:
-                profiles_service.save_completed_search_profile(run_id)
-            return
         if not jobs:
-            jobs_csv.write_text("", encoding="utf-8")
-            export_jobs_excel([], recommendations_xlsx)
-            runs.update_run(
-                run_id,
-                phase=2,
-                jobs_found=0,
-                jobs_screened=0,
-                evaluated_jobs=0,
-                displayed_jobs=0,
-                excluded_jobs=0,
-                excluded_reasons={},
-                recommendations=[],
-                message=(
-                    "No jobs were found"
-                    if not scrape_errors
-                    else "Job searches failed. Retry scraping."
-                ),
-                status="complete" if not scrape_errors else "error",
-                error="Job searches failed. Retry scraping." if scrape_errors else None,
+            _finish_without_new_jobs(
+                run_id, append, scrape_errors, previous, ingestion, jobs_csv,
+                recommendations_xlsx,
             )
-            if not scrape_errors:
-                profiles_service.save_completed_search_profile(run_id)
             return
 
         # The aggregator applies location/date constraints and deduplication.
@@ -326,93 +259,16 @@ def execute_job_search(run_id, resume_path, options):
             )
         )
         runs.check_running(run_id)
-        import pandas as pd
-
-        # Append collected postings to the export while normalizing duplicate identities.
-        previous_csv = (
-            pd.read_csv(jobs_csv)
-            if append and jobs_csv.is_file() and jobs_csv.stat().st_size
-            else None
-        )
-        with jobs_csv.open("w", encoding="utf-8", newline="") as output_file:
-            import pandas as pd
-
-            frame = pd.DataFrame(jobs).drop(columns=["description"], errors="ignore")
-            if previous_csv is not None:
-                frame = pd.concat([previous_csv, frame], ignore_index=True)
-                keys = [_job_key(row) for row in frame.fillna("").to_dict("records")]
-                frame = frame.loc[~pd.Series(keys).duplicated().to_numpy()]
-            frame.to_csv(output_file, index=False)
+        _write_jobs_csv(jobs_csv, jobs, append)
 
         # Step 3: retrieve the closest jobs and assess candidate suitability.
         runs.update_run(
             run_id, phase=3, phase_label="Matching experience, skills and interests"
         )
-        # Pre-Retrieval -> Retrieval -> Post-Retrieval, as the Playground runs them.
-        from backend.search import metadata_filter, post_retrieval, rerank
-
-        profile_text = profile_embedding_text(candidate_profile)
-        user = metadata_filter.user_metadata(
-            candidate_profile,
-            options["locations"],
-            work_type,
-            options["posted_days_old"],
+        relevant_jobs = _shortlist(
+            candidate_profile, options, db_dir, work_type, seniority,
+            dismissal_feedback, append, seen_postings,
         )
-        weights = retrieval_query_weights(candidate_profile, options["queries"])
-        ranked = retry_external_call(
-            lambda: retrieval.retrieve_relevant_jobs(
-                profile_text,
-                persist_dir=str(db_dir),
-                top_k=0,
-                queries=list(weights),
-                query_weights=weights,
-                use_rerank=False,
-                where=metadata_filter.where(metadata_filter.where_clauses(user)),
-                with_scores=True,
-                hydrate=False,
-            )
-        )
-        rows, _ = post_retrieval.funnel(
-            [
-                dict(doc=doc, retrieval_rank=rank, retrieval_score=doc.metadata.get("retrieval_score", 0.0))
-                for rank, doc in enumerate(ranked, 1)
-            ],
-            profile_text,
-            user["target_seniority"],
-            user["years_exp"],
-            use_rerank=rerank.enabled(),
-            pool_size=RERANK_POOL,
-            top_k=SHORTLIST,
-            # Automatic seniority penalizes over-senior postings; other choices keep relevance order.
-            seniority=seniority == "auto",
-            profile=candidate_profile,
-            dismissal_feedback=dismissal_feedback,
-        )
-        relevant_jobs = [row["doc"] for row in rows]
-        if append:
-            # Defend against old vector-store metadata and duplicate retrieval rows.
-            relevant_postings = unseen_postings(
-                [
-                    {
-                        **doc.metadata,
-                        "description": doc.metadata.get(
-                            "job_description", doc.page_content
-                        ),
-                    }
-                    for doc in relevant_jobs
-                ],
-                seen_postings,
-            )
-            allowed_keys = {_job_key(item) for item in relevant_postings}
-            unique_documents = {}
-            # Retry checkpoints must retain the roles used for this specific search batch.
-            for doc in relevant_jobs:
-                key = _job_key(doc.metadata)
-                if key in allowed_keys:
-                    unique_documents.setdefault(key, doc)
-            relevant_jobs = list(unique_documents.values())
-        for doc in relevant_jobs:
-            doc.metadata["_evaluation_target_roles"] = options["queries"]
         if not append:
             history_path.write_text("[]", encoding="utf-8")
         # Return every relevant semantic match to the UI; the frontend handles
@@ -589,76 +445,9 @@ def execute_job_search(run_id, resume_path, options):
                 else "Check credentials and provider availability."
             )
             raise RuntimeError(f"No {provider_name} evaluations succeeded. {reason}")
-        # Read the original Date added values without a concurrent locked result update.
-        # These values are reused so evaluation does not reset a job’s original date.
-        with runs.RUNS_LOCK:
-            added_dates = {
-                identity(row): row.get("added_at")
-                for field in ("recommendations", "excluded_recommendations")
-                for row in runs.RUNS[run_id].get(field, [])
-            }
-        for row in evaluated_recommendations:
-            row["added_at"] = added_dates.get(
-                identity(row), datetime.now(timezone.utc).isoformat()
-            )
-        # Suitability is decided after collecting and ranking vacancies.
-        # Career changes with transferable skills can remain review matches.
-        claude_exclusions = [
-            {
-                **job,
-                "reason": job.get("mismatch_reason") or "candidate-fit mismatch",
-            }
-            for job in evaluated_recommendations
-            if evaluation_service.candidate_fit_category(job) == "not_suitable"
-        ]
-        recommendations = [
-            job
-            for job in evaluated_recommendations
-            if evaluation_service.candidate_fit_category(job)
-            in {"strong_match", "review"}
-        ]
-        if append:
-            # Copy the combined old and new results before preparing the final append response.
-            # Check cancellation first so a stopped run is not finalized as successful.
-            with runs.RUNS_LOCK:
-                runs.check_running(run_id)
-                recommendations = copy.deepcopy(
-                    runs.RUNS[run_id].get("recommendations", [])
-                )
-                claude_exclusions = copy.deepcopy(
-                    runs.RUNS[run_id].get("excluded_recommendations", [])
-                )
-        # Stable sorting keeps semantic relevance within each fit category.
-        recommendations.sort(
-            key=lambda job: evaluation_service.candidate_fit_category(job)
-            != "strong_match"
-        )
-        export_jobs_excel(recommendations, recommendations_xlsx)
-        strong_matches = sum(1 for job in recommendations if job["is_strong_fit"])
-        runs.update_run(
-            run_id,
-            phase=4,
-            recommendations=recommendations,
-            evaluated_jobs=prior_count + len(evaluated_recommendations),
-            last_search_added=len(evaluated_recommendations),
-            evaluation_failed=failed_evaluations,
-            displayed_jobs=len(recommendations),
-            excluded_jobs=len(claude_exclusions),
-            excluded_recommendations=claude_exclusions,
-            excluded_reasons=evaluation_service.group_exclusion_reasons(
-                claude_exclusions
-            ),
-            recommendations_found=strong_matches,
-            message=(
-                (
-                    f"Added {len(evaluated_recommendations)} new jobs; "
-                    f"{len(ingestion.workspace)} already in your results were skipped; "
-                    if append
-                    else f"Evaluated {len(evaluated_recommendations)} jobs; "
-                )
-                + f"showing {len(recommendations)} candidate-fit matches; {failed_evaluations} failed"
-            ),
-            status="complete",
+        _publish_results(
+            run_id, evaluated_recommendations, append, prior_count,
+            failed_evaluations, len(ingestion.workspace), recommendations_xlsx,
         )
         profiles_service.save_completed_search_profile(run_id)
     except runs.RunStopped:
@@ -676,6 +465,262 @@ def execute_job_search(run_id, resume_path, options):
             error=str(exc),
             message="The pipeline could not finish",
         )
+
+
+
+
+def _drop_ineligible(jobs, options, ingestion):
+    """Apply the search's exclusion, work-type and seniority filters, logging each drop."""
+    from backend.search.filters import work_arrangement, matches_seniority
+    exclusions = [
+        value.lower() for value in options.get("exclusions", []) if value.strip()
+    ]
+    work_type = options.get("work_type", "any")
+    seniority = options.get("seniority", "auto")
+
+    def eligible(job):
+        reason = ""
+        if any(
+            value
+            in (
+                str(job.get("title", "")) + " " + str(job.get("company", ""))
+            ).lower()
+            for value in exclusions
+        ):
+            reason = "excluded term"
+        elif work_type != "any" and work_arrangement(job) != work_type:
+            reason = "work arrangement does not match"
+        elif seniority not in {"auto", "any"} and not matches_seniority(
+            job.get("title", ""), seniority
+        ):
+            reason = "seniority does not match"
+        if reason:
+            ingestion.drop(job, "filter", reason)
+        return not reason
+
+    return [job for job in jobs if eligible(job)]
+
+
+def _finish_without_new_jobs(
+    run_id, append, scrape_errors, previous, ingestion, jobs_csv, recommendations_xlsx
+):
+    """Complete a search that kept no jobs, preserving earlier results when appending."""
+    # A duplicate-only search completes without clearing the earlier result snapshot.
+    if append:
+        runs.update_run(
+            run_id,
+            phase=4,
+            status="error" if scrape_errors else "complete",
+            error=(
+                "Job searches failed. Retry finding more jobs."
+                if scrape_errors
+                else None
+            ),
+            last_search_added=0,
+            jobs_found=previous.get("jobs_found", 0),
+            message=(
+                "Job searches failed; your previous results are still available."
+                if scrape_errors
+                else f"No new jobs were found; {len(ingestion.workspace)} already in your "
+                "results were skipped. Your previous results are still available."
+            ),
+        )
+        if not scrape_errors:
+            profiles_service.save_completed_search_profile(run_id)
+        return
+    jobs_csv.write_text("", encoding="utf-8")
+    export_jobs_excel([], recommendations_xlsx)
+    runs.update_run(
+        run_id,
+        phase=2,
+        jobs_found=0,
+        jobs_screened=0,
+        evaluated_jobs=0,
+        displayed_jobs=0,
+        excluded_jobs=0,
+        excluded_reasons={},
+        recommendations=[],
+        message=(
+            "No jobs were found"
+            if not scrape_errors
+            else "Job searches failed. Retry scraping."
+        ),
+        status="complete" if not scrape_errors else "error",
+        error="Job searches failed. Retry scraping." if scrape_errors else None,
+    )
+    if not scrape_errors:
+        profiles_service.save_completed_search_profile(run_id)
+    return
+
+
+def _write_jobs_csv(jobs_csv, jobs, append):
+    """Append collected postings to the export while normalizing duplicate identities."""
+    import pandas as pd
+
+    previous_csv = (
+        pd.read_csv(jobs_csv)
+        if append and jobs_csv.is_file() and jobs_csv.stat().st_size
+        else None
+    )
+    with jobs_csv.open("w", encoding="utf-8", newline="") as output_file:
+        import pandas as pd
+
+        frame = pd.DataFrame(jobs).drop(columns=["description"], errors="ignore")
+        if previous_csv is not None:
+            frame = pd.concat([previous_csv, frame], ignore_index=True)
+            keys = [_job_key(row) for row in frame.fillna("").to_dict("records")]
+            frame = frame.loc[~pd.Series(keys).duplicated().to_numpy()]
+        frame.to_csv(output_file, index=False)
+
+
+def _shortlist(
+    candidate_profile, options, db_dir, work_type, seniority, dismissal_feedback, append,
+    seen_postings,
+):
+    """Pre-Retrieval -> Retrieval -> Post-Retrieval, as the Playground runs them."""
+    from backend.search import metadata_filter, post_retrieval, rerank
+
+    profile_text = profile_embedding_text(candidate_profile)
+    user = metadata_filter.user_metadata(
+        candidate_profile,
+        options["locations"],
+        work_type,
+        options["posted_days_old"],
+    )
+    weights = retrieval_query_weights(candidate_profile, options["queries"])
+    ranked = retry_external_call(
+        lambda: retrieval.retrieve_relevant_jobs(
+            profile_text,
+            persist_dir=str(db_dir),
+            top_k=0,
+            queries=list(weights),
+            query_weights=weights,
+            use_rerank=False,
+            where=metadata_filter.where(metadata_filter.where_clauses(user)),
+            with_scores=True,
+            hydrate=False,
+        )
+    )
+    rows, _ = post_retrieval.funnel(
+        [
+            dict(doc=doc, retrieval_rank=rank, retrieval_score=doc.metadata.get("retrieval_score", 0.0))
+            for rank, doc in enumerate(ranked, 1)
+        ],
+        profile_text,
+        user["target_seniority"],
+        user["years_exp"],
+        use_rerank=rerank.enabled(),
+        pool_size=RERANK_POOL,
+        top_k=SHORTLIST,
+        # Automatic seniority penalizes over-senior postings; other choices keep relevance order.
+        seniority=seniority == "auto",
+        profile=candidate_profile,
+        dismissal_feedback=dismissal_feedback,
+    )
+    relevant_jobs = [row["doc"] for row in rows]
+    if append:
+        # Defend against old vector-store metadata and duplicate retrieval rows.
+        relevant_postings = unseen_postings(
+            [
+                {
+                    **doc.metadata,
+                    "description": doc.metadata.get(
+                        "job_description", doc.page_content
+                    ),
+                }
+                for doc in relevant_jobs
+            ],
+            seen_postings,
+        )
+        allowed_keys = {_job_key(item) for item in relevant_postings}
+        unique_documents = {}
+        # Retry checkpoints must retain the roles used for this specific search batch.
+        for doc in relevant_jobs:
+            key = _job_key(doc.metadata)
+            if key in allowed_keys:
+                unique_documents.setdefault(key, doc)
+        relevant_jobs = list(unique_documents.values())
+    for doc in relevant_jobs:
+        doc.metadata["_evaluation_target_roles"] = options["queries"]
+    return relevant_jobs
+
+
+def _publish_results(
+    run_id, evaluated_recommendations, append, prior_count, failed_evaluations, skipped,
+    recommendations_xlsx,
+):
+    """Split, sort, export and publish the final results of this search."""
+    # Read the original Date added values without a concurrent locked result update.
+    # These values are reused so evaluation does not reset a job’s original date.
+    with runs.RUNS_LOCK:
+        added_dates = {
+            identity(row): row.get("added_at")
+            for field in ("recommendations", "excluded_recommendations")
+            for row in runs.RUNS[run_id].get(field, [])
+        }
+    for row in evaluated_recommendations:
+        row["added_at"] = added_dates.get(
+            identity(row), datetime.now(timezone.utc).isoformat()
+        )
+    # Suitability is decided after collecting and ranking vacancies.
+    # Career changes with transferable skills can remain review matches.
+    claude_exclusions = [
+        {
+            **job,
+            "reason": job.get("mismatch_reason") or "candidate-fit mismatch",
+        }
+        for job in evaluated_recommendations
+        if evaluation_service.candidate_fit_category(job) == "not_suitable"
+    ]
+    recommendations = [
+        job
+        for job in evaluated_recommendations
+        if evaluation_service.candidate_fit_category(job)
+        in {"strong_match", "review"}
+    ]
+    if append:
+        # Copy the combined old and new results before preparing the final append response.
+        # Check cancellation first so a stopped run is not finalized as successful.
+        with runs.RUNS_LOCK:
+            runs.check_running(run_id)
+            recommendations = copy.deepcopy(
+                runs.RUNS[run_id].get("recommendations", [])
+            )
+            claude_exclusions = copy.deepcopy(
+                runs.RUNS[run_id].get("excluded_recommendations", [])
+            )
+    # Stable sorting keeps semantic relevance within each fit category.
+    recommendations.sort(
+        key=lambda job: evaluation_service.candidate_fit_category(job)
+        != "strong_match"
+    )
+    export_jobs_excel(recommendations, recommendations_xlsx)
+    strong_matches = sum(1 for job in recommendations if job["is_strong_fit"])
+    runs.update_run(
+        run_id,
+        phase=4,
+        recommendations=recommendations,
+        evaluated_jobs=prior_count + len(evaluated_recommendations),
+        last_search_added=len(evaluated_recommendations),
+        evaluation_failed=failed_evaluations,
+        displayed_jobs=len(recommendations),
+        excluded_jobs=len(claude_exclusions),
+        excluded_recommendations=claude_exclusions,
+        excluded_reasons=evaluation_service.group_exclusion_reasons(
+            claude_exclusions
+        ),
+        recommendations_found=strong_matches,
+        message=(
+            (
+                f"Added {len(evaluated_recommendations)} new jobs; "
+                f"{skipped} already in your results were skipped; "
+                if append
+                else f"Evaluated {len(evaluated_recommendations)} jobs; "
+            )
+            + f"showing {len(recommendations)} candidate-fit matches; {failed_evaluations} failed"
+        ),
+        status="complete",
+    )
 
 
 async def start_job_search(

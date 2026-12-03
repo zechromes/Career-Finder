@@ -8,11 +8,13 @@ import time
 import uuid
 from pathlib import Path
 
+from backend.models import EMBEDDING_MODEL
+
 
 # Cache public posting vectors while delegating private candidate queries directly.
 class CachedJobEmbeddings:
     def __init__(
-        self, delegate, directory, model="text-embedding-3-small", ttl_days=30
+        self, delegate, directory, model=EMBEDDING_MODEL, ttl_days=30
     ):
         self.delegate = delegate
         self.directory = Path(directory)

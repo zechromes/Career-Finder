@@ -9,6 +9,12 @@ entries come from are in [archive/](archive/).
 measured improvements. Unless stated, no change below was validated on held-out
 human labels.
 
+## December 2026
+
+**2 Dec — GPT evaluator defaults to `gpt-6.1-terra`.** At the user's request. The code
+already defaulted to Terra; the test, `.env.example` and docs still said `gpt-6.1-sol`
+and now match. Profile extraction (`OPENAI_PROFILE_MODEL`) stays on `gpt-6.1-sol`.
+
 ## November 2026
 
 **30 Nov — Models return a 1–10 fit score; the verdict is its band.** Each model returns

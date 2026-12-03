@@ -45,7 +45,8 @@ from backend.search.embedding_text import profile_embedding_text
 from backend.search.skill_years import years_sentences
 
 router = APIRouter(prefix="/api/playground", tags=["Playground"])
-MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$")
+# "/" allows ollama/<name> local models.
+MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
 
 
 @contextmanager
@@ -69,13 +70,13 @@ def _latency():
 async def upload_stage(
     resume: UploadFile = File(...),
     # An OpenAI model ID to compare against the configured upload model.
-    model: str | None = Form(None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$"),
-    # "fast" splits sections in code and reads them in parallel; `model` is then the
-    # light model for every fast-path call, judgment included.
-    # "structured" fills the RAG schema in docs/Resume_extraction_structure.md in one call.
-    pipeline: Literal["current", "fast", "structured"] = Form("current"),
+    model: str | None = Form(None, pattern=MODEL_ID.pattern),
+    # "fast" splits sections in code and reads them in parallel into the same schema.
+    # "structured" fills the RAG schema in docs/Resume_extraction_structure.md in one call,
+    # as real uploads do.
+    pipeline: Literal["fast", "structured"] = Form("structured"),
 ):
-    """Read a PDF into a profile as an upload does (or with the fast or structured pipeline), then check it."""
+    """Read a PDF into a profile as an upload does (or with the fast pipeline), then check it."""
     if not resume.filename or not resume.filename.lower().endswith(".pdf"):
         raise HTTPException(400, "Only PDF resumes are supported.")
     data = await upload.read_resume(resume)
@@ -86,18 +87,8 @@ async def upload_stage(
             )
             if not text:
                 raise ValueError("No text could be extracted from the uploaded PDF.")
-            structured = None
-            if pipeline == "fast":
-                profile, used = await run_in_threadpool(fast_upload.extract, text, model)
-            elif pipeline == "structured":
-                profile, structured, used = await run_in_threadpool(
-                    structured_upload.extract, text, model
-                )
-            else:
-                used = model or upload.upload_model_id()
-                profile = await run_in_threadpool(
-                    upload.classify_and_extract_resume, text, used
-                )
+            reader = fast_upload if pipeline == "fast" else structured_upload
+            profile, structured, used = await run_in_threadpool(reader.extract, text, model)
         except upload.ResumeVerificationError as exc:
             raise HTTPException(503, str(exc)) from None
         except ValueError as exc:
@@ -114,7 +105,7 @@ async def upload_benchmark_stage(
     # BenchmarkLabels as JSON; empty means label-free checks and baseline agreement only.
     labels: str = Form(""),
 ):
-    """Run the current single call and the fast path per section model on one resume.
+    """Run the structured call real uploads use and the fast path per section model on one resume.
 
     shortcut: runs sequentially inside the request (minutes for several models); move to a
     background job if it needs a cancel or more resumes at once.
@@ -132,15 +123,13 @@ async def upload_benchmark_stage(
     if not text:
         raise HTTPException(422, "No text could be extracted from the uploaded PDF.")
     baseline_model = upload.upload_model_id()
-    configs = [("current", baseline_model)] + [("fast", model) for model in dict.fromkeys(section_models)]
+    configs = [("structured", baseline_model)] + [("fast", model) for model in dict.fromkeys(section_models)]
 
     def run(pipeline, model):
         with _latency() as latency:
             try:
-                if pipeline == "fast":
-                    profile, note = fast_upload.extract(text, model)
-                else:
-                    profile, note = upload.classify_and_extract_resume(text, model), model
+                reader = fast_upload if pipeline == "fast" else structured_upload
+                profile, _, note = reader.extract(text, model)
             except Exception as exc:
                 profile, note = None, f"failed: {type(exc).__name__}"
         return profile, note, latency
@@ -151,12 +140,12 @@ async def upload_benchmark_stage(
         baseline = None
         for pipeline, model in configs:
             profile, note, latency = await run_in_threadpool(run, pipeline, model)
-            if pipeline == "current":
+            if pipeline == "structured":
                 baseline = profile
             runs.append(dict(
                 config=f"{pipeline}:{model}", repeat=repeat, ok=profile is not None, note=note,
                 latency=latency,
-                metrics=upload_benchmark.score(profile, label, None if pipeline == "current" else baseline)
+                metrics=upload_benchmark.score(profile, label, None if pipeline == "structured" else baseline)
                 if profile else {},
             ))
     return dict(

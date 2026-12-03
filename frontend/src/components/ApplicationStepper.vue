@@ -43,6 +43,39 @@ const progressPercent = computed(() => {
   if (run?.phase !== 4 || !total) return undefined
   return Math.min(100, Math.max(0, Math.round((100 * (done || 0)) / total)))
 })
+// Tailwind classes for each stage state: progress bar, marker and status text.
+const tone = {
+  done: {
+    bar: 'bg-indigo-600 dark:bg-indigo-400',
+    marker:
+      'border-indigo-600 bg-indigo-600 text-white dark:border-indigo-400 dark:bg-indigo-400 dark:text-slate-950',
+    status: 'text-indigo-700 dark:text-indigo-300',
+  },
+  active: {
+    bar: 'bg-indigo-300 dark:bg-indigo-700',
+    marker:
+      'border-indigo-600 bg-indigo-50 text-indigo-700 ring-4 ring-indigo-100 dark:border-indigo-400 dark:bg-indigo-950 dark:text-indigo-200 dark:ring-indigo-950',
+    status: 'text-indigo-700 dark:text-indigo-300',
+  },
+  pending: {
+    bar: 'bg-slate-200 dark:bg-slate-700',
+    marker:
+      'border-slate-300 bg-white text-slate-600 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-300',
+    status: 'text-slate-600 dark:text-slate-300',
+  },
+  failed: {
+    bar: 'bg-rose-500 dark:bg-rose-400',
+    marker:
+      'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-300',
+    status: 'text-rose-700 dark:text-rose-300',
+  },
+  paused: {
+    bar: 'bg-amber-400 dark:bg-amber-500',
+    marker:
+      'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200',
+    status: 'text-amber-900 dark:text-amber-200',
+  },
+}
 const labels = {
   done: 'Complete',
   pending: 'Up next',
@@ -54,50 +87,61 @@ const labels = {
 
 <!-- Render the accessible interface from the state and handlers above. -->
 <template>
-  <section aria-label="Application timeline" class="panel mb-5">
+  <section aria-label="Application timeline" class="panel mb-6">
     <p class="eyebrow">Your journey</p>
-    <h2 class="mb-6 mt-2 text-xl font-bold text-slate-900 dark:text-slate-100">
+    <h2 class="mt-1 text-base font-bold text-slate-900 dark:text-slate-100">
       From resume to opportunity
     </h2>
-    <ol class="journey" tabindex="0" aria-label="Scroll horizontally to view all stages">
+    <ol class="mt-4 grid list-none gap-4 p-0 sm:grid-cols-2 lg:grid-cols-4">
       <li
         v-for="(step, index) in steps"
         :key="step.title"
-        class="journey-stage"
-        :class="`is-${state(index)}`"
+        class="flex min-w-0 flex-col gap-3"
         :aria-current="index === currentStep && run?.status !== 'complete' ? 'step' : undefined"
       >
-        <div class="journey-marker" aria-hidden="true">
-          <CheckIcon v-if="state(index) === 'done'" class="h-5 w-5" /><span v-else
-            >0{{ index + 1 }}</span
+        <span class="h-1.5 rounded-full" :class="tone[state(index)].bar" aria-hidden="true" />
+        <div class="flex items-start gap-3">
+          <span
+            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-mono text-xs font-bold"
+            :class="tone[state(index)].marker"
+            aria-hidden="true"
           >
-        </div>
-        <div class="journey-card">
-          <div class="flex flex-col items-center gap-2">
+            <CheckIcon v-if="state(index) === 'done'" class="h-4 w-4" /><span v-else
+              >0{{ index + 1 }}</span
+            >
+          </span>
+          <div class="min-w-0">
             <h3 class="text-sm font-bold text-slate-900 dark:text-slate-100">
               <button
                 v-if="navigableSteps?.includes(index)"
                 type="button"
-                class="rounded underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
+                class="cursor-pointer rounded text-left underline underline-offset-4 hover:text-indigo-700 dark:hover:text-indigo-300"
                 :aria-current="index === currentStep ? 'step' : undefined"
                 @click="emit('navigate', index)"
               >
                 {{ step.title }}</button
               ><template v-else>{{ step.title }}</template>
             </h3>
-            <span class="journey-status"
+            <span
+              class="mt-0.5 inline-flex items-center gap-1.5 text-xs font-semibold"
+              :class="tone[state(index)].status"
               ><span
                 v-if="loading && state(index) === 'active'"
                 aria-hidden="true"
                 class="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none"
               />{{ labels[state(index)] }}</span
             >
+            <p class="mt-1 text-xs leading-5 text-slate-600 dark:text-slate-300">
+              {{ step.detail }}
+            </p>
           </div>
-          <p class="mt-1 text-sm text-slate-600 dark:text-slate-300">{{ step.detail }}</p>
         </div>
       </li>
     </ol>
-    <div v-if="run" class="mt-5 rounded-xl bg-slate-50 dark:bg-slate-950 px-4 py-3">
+    <div
+      v-if="run"
+      class="mt-5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-950"
+    >
       <div
         v-if="run.status === 'running'"
         role="progressbar"
@@ -131,158 +175,10 @@ const labels = {
       </p>
       <p
         v-if="run.status === 'awaiting_search'"
-        class="mt-2 text-sm font-semibold text-teal-700 dark:text-teal-300"
+        class="mt-2 text-sm font-semibold text-indigo-700 dark:text-indigo-300"
       >
         Profile review — confirm your details before scraping starts.
       </p>
     </div>
   </section>
 </template>
-
-<!-- Component presentation and interaction styling. -->
-<style scoped>
-.journey {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(14rem, 1fr));
-  gap: 1rem;
-  overflow-x: auto;
-  list-style: none;
-  margin: 0;
-  padding: 0.25rem 0.25rem 0.75rem;
-}
-.journey-stage {
-  position: relative;
-  display: grid;
-  grid-template-rows: 2.5rem 1fr;
-  gap: 1rem;
-  min-width: 0;
-  text-align: center;
-}
-
-.journey-stage:not(:last-child)::before {
-  content: '';
-  position: absolute;
-  top: calc(1.25rem - 1px);
-  left: calc(50% + 1.25rem);
-  width: calc(100% + 1rem - 2.5rem);
-  height: 2px;
-  background: #e2e8f0;
-}
-.journey-marker {
-  margin-inline: auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 50%;
-  background: #f8fafc;
-  color: #64748b;
-  font-size: 0.75rem;
-  font-weight: 700;
-}
-.journey-card {
-  padding: 1.25rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 0.75rem;
-}
-.journey-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  color: #64748b;
-}
-.is-done::before {
-  background: #0f766e !important;
-}
-.is-done .journey-marker {
-  color: white;
-  background: #0f766e;
-  border-color: #0f766e;
-}
-.is-done .journey-status {
-  color: #0f766e;
-}
-.is-active .journey-marker {
-  color: white;
-  background: #4f46e5;
-  border-color: #4f46e5;
-  box-shadow: 0 0 0 4px #eef2ff;
-}
-.is-active .journey-card {
-  background: #eef2ff;
-  border-color: #c7d2fe;
-}
-.is-active .journey-status {
-  color: #4338ca;
-}
-.is-failed .journey-marker,
-.is-failed .journey-status {
-  color: #be123c;
-  border-color: #fecdd3;
-}
-.is-paused .journey-marker,
-.is-paused .journey-status {
-  color: #92400e;
-  border-color: #fcd34d;
-}
-
-.dark .journey-marker {
-  background: #1e293b;
-  border-color: #475569;
-  color: #cbd5e1;
-}
-.dark .journey-card {
-  border-color: #334155;
-}
-.dark .journey-status {
-  color: #cbd5e1;
-  background: transparent;
-}
-.dark .journey-stage:not(:last-child)::before {
-  background: #334155;
-}
-.dark .is-done::before {
-  background: #0d9488;
-}
-.dark .is-done .journey-marker {
-  background: #0f766e;
-  border-color: #0f766e;
-  color: white;
-}
-.dark .is-done .journey-status {
-  color: #5eead4;
-}
-.dark .is-active .journey-marker {
-  background: #4f46e5;
-  border-color: #818cf8;
-  color: white;
-  box-shadow: 0 0 0 4px #1e1b4b;
-}
-.dark .is-active .journey-card {
-  background: #1e1b4b;
-  border-color: #818cf8;
-}
-.dark .is-active .journey-status {
-  color: #eef2ff;
-  background: #3730a3;
-  border-radius: 999px;
-  padding: 0.25rem 0.625rem;
-  font-size: 0.75rem;
-}
-.dark .is-failed .journey-marker,
-.dark .is-failed .journey-status {
-  background: #4c0519;
-  border-color: #9f1239;
-  color: #fda4af;
-}
-.dark .is-paused .journey-marker,
-.dark .is-paused .journey-status {
-  background: #451a03;
-  border-color: #92400e;
-  color: #fcd34d;
-}
-</style>

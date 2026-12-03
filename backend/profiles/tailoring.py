@@ -220,7 +220,7 @@ def tidy(draft, early=False):
 
 
 def generate(profile, job):
-    from backend.evaluation.providers import create_evaluation_llm, evaluation_model_id
+    from backend.models import evaluation_llm, evaluation_model_id
     from backend.evaluation.structured_output import required_output_schema
 
     source = _resume_text(profile)[:MAX_RESUME]
@@ -234,7 +234,7 @@ def generate(profile, job):
         career_stage="this candidate is early-career" if early else "this candidate is not early-career",
     )
     raw = (
-        create_evaluation_llm(PROVIDER)
+        evaluation_llm(PROVIDER)
         .with_structured_output(required_output_schema(TailoredResumeDraft), method="json_schema")
         .invoke(prompt)
     )

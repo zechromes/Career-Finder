@@ -2,11 +2,11 @@
 
 import hashlib
 import json
-import os
 from concurrent.futures import Future, TimeoutError
 from threading import Lock
 
 from langchain_core.prompts import ChatPromptTemplate
+from backend.models import requirement_extraction_llm, requirement_extraction_model_id
 from backend.paths import JOB_REQUIREMENT_CACHE_DIR
 from backend.schemas.evaluation import (
     ExtractedRequirements,
@@ -98,7 +98,7 @@ def validate_requirements(result, posting, *, clear_unverified_sections=False):
     return RequirementSet(
         posting_hash=hashlib.sha256(posting.encode()).hexdigest(),
         extraction_version=VERSION,
-        extraction_model=os.getenv("REQUIREMENT_EXTRACTION_MODEL") or "gpt-4o-mini",
+        extraction_model=requirement_extraction_model_id(),
         requirements=[
             dict(row, requirement_id=f"req_{i + 1:03d}") for i, row in enumerate(items)
         ],
@@ -130,7 +130,7 @@ def resolve_source_references(response, posting):
 
 @stage("job.identify_requirements")
 def extract_requirements(posting, cancelled=lambda: False):
-    model = os.getenv("REQUIREMENT_EXTRACTION_MODEL") or "gpt-4o-mini"
+    model = requirement_extraction_model_id()
 
     correction = ""
 
@@ -138,11 +138,7 @@ def extract_requirements(posting, cancelled=lambda: False):
         nonlocal correction
         if cancelled():
             raise RuntimeError("Run cancelled")
-        from langchain_openai import ChatOpenAI
-
-        llm = ChatOpenAI(
-            model=model, timeout=90.0, max_retries=1
-        ).with_structured_output(
+        llm = requirement_extraction_llm().with_structured_output(
             required_output_schema(ReferencedRequirements),
             method="json_schema",
             strict=True,

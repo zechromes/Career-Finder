@@ -14,13 +14,14 @@ def register_routers(app):
         configuration as config_routes,
         pages,
         profile_searches,
+        profiles as profile_routes,
     )
 
     from .playground import router as playground_router
 
     app.include_router(playground_router)
-    app.include_router(storage.router)
     for router, service in (
+        (profile_routes, storage),
         (uploads, upload),
         (profile_searches, profiles_service),
         (searches, search_service),

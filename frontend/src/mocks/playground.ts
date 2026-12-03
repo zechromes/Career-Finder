@@ -12,7 +12,7 @@ export const playgroundHandlers = [
     const chosen = String(form.get('model') || '')
     const model =
       form.get('pipeline') === 'fast'
-        ? `fast pipeline: 3 sections with ${chosen || 'gpt-4o-mini'}`
+        ? `fast pipeline: 3 sections with ${chosen || 'gpt-6.1-sol'}`
         : chosen || 'gpt-6.1-sol'
     return HttpResponse.json({
       profile: {

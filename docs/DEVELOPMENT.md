@@ -33,7 +33,8 @@ entry points; prefer `backend.app:app` and `python -m backend.cli`.
 ## Configuration
 
 All settings are environment variables (see `.env.example`). Restart the backend
-after changing them. Never commit `.env`.
+after changing them. Never commit `.env`. Every default model ID lives in
+`backend/models.py`; the `*_MODEL` variables below override them.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -43,12 +44,12 @@ after changing them. Never commit `.env`.
 | `SERPAPI_API_KEY` | — | Fallback only; set in **Settings** instead. Google Jobs board |
 | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | — | Fallback only; set in **Settings** instead. Adzuna board |
 | `ADZUNA_MAX_REQUESTS` | 2 | Adzuna requests per search |
-| `OPENAI_PROFILE_MODEL` | `gpt-6.1-sol` | Profile extraction, HyDE ads |
-| `OPENAI_UPLOAD_MODEL` | `claude-haiku-5-5` | Upload extraction model (any claude-*, gemini-* or OpenAI ID) |
+| `OPENAI_PROFILE_MODEL` | `gpt-6.1-terra` | Profile extraction, HyDE ads |
+| `OPENAI_UPLOAD_MODEL` | `claude-haiku-5-5` | Upload extraction model (any claude-*, ollama/<name> or OpenAI ID) |
 | `OPENAI_RESUME_CHECK_MODEL` | — | Standalone compatibility validator |
 | `REQUIREMENT_EXTRACTION_MODEL` | `gpt-4o-mini` | Shared requirements |
 | `CLAUDE_EVALUATION_MODEL` | `claude-sonnet-5-5` | Claude evaluator and tailored resume |
-| `GPT_EVALUATION_MODEL` | `gpt-6.1-sol` | GPT evaluator |
+| `GPT_EVALUATION_MODEL` | `gpt-6.1-terra` | GPT evaluator |
 | `GEMINI_EVALUATION_MODEL` | `gemini-4-hydrogen` | Gemini evaluator |
 | `{CLAUDE,GPT,GEMINI}_EVALUATION_WORKERS` | 4 / 4 / 2 | Concurrent jobs per provider (cap 8) |
 | `GPT_EVALUATION_TIMEOUT_SECONDS` | 180 | 30–600 |

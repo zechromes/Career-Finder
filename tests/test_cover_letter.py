@@ -74,7 +74,7 @@ DRAFT = {
 class CoverLetterTests(unittest.TestCase):
     def test_prompt_follows_the_guide_without_naming_it(self):
         llm = fake_llm(DRAFT)
-        with patch("backend.evaluation.providers.create_evaluation_llm", return_value=llm) as create:
+        with patch("backend.models.evaluation_llm", return_value=llm) as create:
             letter = cover_letter.generate({"source_text": RESUME}, JOB)
         create.assert_called_once_with("claude")
         prompt = llm.with_structured_output.return_value.invoke.call_args.args[0]
@@ -95,7 +95,7 @@ class CoverLetterTests(unittest.TestCase):
     def test_company_research_reaches_the_prompt_without_the_resume(self):
         draft = dict(DRAFT, paragraphs=["Example Co serves 200 retailers, which drew me to it."])
         llm = fake_llm(draft)
-        with patch("backend.evaluation.providers.create_evaluation_llm", return_value=llm):
+        with patch("backend.models.evaluation_llm", return_value=llm):
             letter = cover_letter.generate({"source_text": RESUME}, JOB)
         llm.bind_tools.assert_called_once_with([cover_letter.WEB_SEARCH])
         research_prompt = llm.bind_tools.return_value.invoke.call_args.args[0]
@@ -110,7 +110,7 @@ class CoverLetterTests(unittest.TestCase):
     def test_failed_research_still_writes_the_letter_from_the_posting(self):
         llm = fake_llm(DRAFT)
         llm.bind_tools.return_value.invoke.side_effect = RuntimeError("web search is disabled")
-        with patch("backend.evaluation.providers.create_evaluation_llm", return_value=llm):
+        with patch("backend.models.evaluation_llm", return_value=llm):
             letter = cover_letter.generate({"source_text": RESUME}, JOB)
         prompt = llm.with_structured_output.return_value.invoke.call_args.args[0]
         self.assertIn("None available; use the posting only.", prompt)
@@ -150,7 +150,7 @@ class CoverLetterTests(unittest.TestCase):
 
     def test_api_saves_the_letter_with_the_job_and_reports_failures(self):
         client, run_id = self.api()
-        with patch("backend.evaluation.providers.create_evaluation_llm", return_value=fake_llm(DRAFT)):
+        with patch("backend.models.evaluation_llm", return_value=fake_llm(DRAFT)):
             response = client.post(f"/api/searches/{run_id}/cover-letter", json={"key": JOB["apply_url"]})
         self.assertEqual(response.status_code, 200, response.text)
         snapshot = client.get(f"/api/searches/{run_id}").json()
@@ -158,7 +158,7 @@ class CoverLetterTests(unittest.TestCase):
         broken = MagicMock()
         broken.with_structured_output.return_value.invoke.side_effect = RuntimeError("401 authentication")
         runs.RUNS[run_id]["recommendations"][0].pop("cover_letter")
-        with patch("backend.evaluation.providers.create_evaluation_llm", return_value=broken):
+        with patch("backend.models.evaluation_llm", return_value=broken):
             failed = client.post(f"/api/searches/{run_id}/cover-letter", json={"key": JOB["apply_url"]})
         self.assertEqual(failed.status_code, 503)
         self.assertNotIn("cover_letter", runs.RUNS[run_id]["recommendations"][0])

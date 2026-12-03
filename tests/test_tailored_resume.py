@@ -72,7 +72,7 @@ class TailoredResumeTests(unittest.TestCase):
 
     def test_prompt_uses_the_original_resume_and_assessed_requirements(self):
         llm = fake_llm(DRAFT)
-        with patch("backend.evaluation.providers.create_evaluation_llm", return_value=llm) as create:
+        with patch("backend.models.evaluation_llm", return_value=llm) as create:
             resume = tailoring.generate({"source_text": RESUME}, JOB)
         create.assert_called_once_with("claude")
         prompt = llm.with_structured_output.return_value.invoke.call_args.args[0]
@@ -196,7 +196,7 @@ class TailoredResumeTests(unittest.TestCase):
 
     def test_api_saves_the_resume_with_the_job(self):
         client, run_id = self.api()
-        with patch("backend.evaluation.providers.create_evaluation_llm", return_value=fake_llm(DRAFT)):
+        with patch("backend.models.evaluation_llm", return_value=fake_llm(DRAFT)):
             response = client.post(
                 f"/api/searches/{run_id}/tailored-resume", json={"key": JOB["apply_url"]}
             )
@@ -213,7 +213,7 @@ class TailoredResumeTests(unittest.TestCase):
         self.assertEqual(missing.status_code, 404)
         broken = MagicMock()
         broken.with_structured_output.return_value.invoke.side_effect = RuntimeError("401 authentication")
-        with patch("backend.evaluation.providers.create_evaluation_llm", return_value=broken):
+        with patch("backend.models.evaluation_llm", return_value=broken):
             failed = client.post(
                 f"/api/searches/{run_id}/tailored-resume", json={"key": JOB["apply_url"]}
             )

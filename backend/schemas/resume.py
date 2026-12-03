@@ -181,68 +181,6 @@ class ResumeProfile(ExtractedProfile):
     source_text: str = ""
 
 
-class ResumeIntake(BaseModel):
-    document_type: Literal["resume", "not_resume", "uncertain"]
-    profile: ExtractedProfile | None
-
-
-# Fast upload pipeline (playground): one call per section, then one judgment call.
-_DESCRIBE = lambda field: ExtractedProfile.model_fields[field].description
-
-
-class SectionEntry(EntryEvidence):
-    entry: str = Field(
-        description=(
-            "The entry as one string. Work: 'Role | Company | Month Year – Month Year | "
-            "Responsibilities'. Education: 'Qualification | Institution | Month Year – Month Year | "
-            "Details'. Other sections: 'Title | Context | Month Year – Month Year | Details', where "
-            "Context says whether a project was personal, academic or for an employer. Keep only "
-            "the parts the resume gives, with its tools, scope and documented outcomes; keep "
-            "responsibilities as newline-separated sentences; spell out month names; use Present "
-            "for ongoing entries."
-        )
-    )
-
-
-class SectionExtraction(BaseModel):
-    entries: list[SectionEntry] = Field(
-        default_factory=list, description="Every entry in the section, in resume order."
-    )
-
-
-class SkillsExtraction(BaseModel):
-    tech_skills: list[str] = Field(default_factory=list, description=_DESCRIBE("tech_skills"))
-    soft_skills: list[str] = Field(default_factory=list, description=_DESCRIBE("soft_skills"))
-
-
-class ProfileJudgment(BaseModel):
-    """The fields that need judgment over the whole resume; short output."""
-
-    name: str = ""
-    headline: str = ""
-    profile: str = Field(default="", description=_DESCRIBE("profile"))
-    career_level: Literal["graduate", "entry", "junior", "mid", "senior", "unknown"] = Field(
-        default="unknown", description=_DESCRIBE("career_level")
-    )
-    experience_evidence: list[str] = Field(
-        default_factory=list, description=_DESCRIBE("experience_evidence")
-    )
-    preferred_domains: list[str] = Field(
-        default_factory=list, description=_DESCRIBE("preferred_domains")
-    )
-    target_roles_reason: str = Field(default="", description=_DESCRIBE("target_roles_reason"))
-    skill_groups: list[SkillGroup] = Field(
-        default_factory=list, description=_DESCRIBE("skill_groups")
-    )
-    keyword_queries: list[str] = Field(
-        default_factory=list, description=_DESCRIBE("keyword_queries")
-    )
-    # Needs judgment (domain relevance, role type); the all-work total stays computed by code.
-    years_of_experience: float | None = Field(
-        default=None, ge=0, description=_DESCRIBE("years_of_experience")
-    )
-
-
 # Structured pipeline (playground): the schema in docs/Resume_extraction_structure.md.
 Month = str | None  # "YYYY-MM", "present" (end only) or null; the prompt sets the format.
 
@@ -312,3 +250,24 @@ class StructuredResume(BaseModel):
     filters: StructuredFilters
     retrieval: StructuredRetrieval
     evaluation_context: StructuredContext
+
+
+# Fast upload pipeline (playground): parts of StructuredResume, read by parallel calls.
+class StructuredSection(BaseModel):
+    """What one resume section adds to evaluation_context."""
+
+    evidence: list[StructuredEvidence]
+    education: list[StructuredEducation]
+    certifications: list[StructuredCertification]
+    languages: list[StructuredLanguage]
+
+
+class StructuredJudgment(BaseModel):
+    """The StructuredResume fields that need the whole resume."""
+
+    candidate_id: str | None
+    name: str | None
+    filters: StructuredFilters
+    retrieval: StructuredRetrieval
+    profile_summary: str
+    experience_caveats: list[str]

@@ -11,7 +11,7 @@
           "Playground"
         ],
         "summary": "Upload Stage",
-        "description": "Read a PDF into a profile as an upload does (or with the fast or structured pipeline), then check it.",
+        "description": "Read a PDF into a profile as an upload does (or with the fast pipeline), then check it.",
         "operationId": "upload_stage_api_playground_upload_post",
         "requestBody": {
           "content": {
@@ -53,7 +53,7 @@
           "Playground"
         ],
         "summary": "Upload Benchmark Stage",
-        "description": "Run the current single call and the fast path per section model on one resume.\n\nshortcut: runs sequentially inside the request (minutes for several models); move to a\nbackground job if it needs a cancel or more resumes at once.",
+        "description": "Run the structured call real uploads use and the fast path per section model on one resume.\n\nshortcut: runs sequentially inside the request (minutes for several models); move to a\nbackground job if it needs a cancel or more resumes at once.",
         "operationId": "upload_benchmark_stage_api_playground_upload_benchmark_post",
         "requestBody": {
           "content": {
@@ -1995,7 +1995,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$"
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$"
               },
               {
                 "type": "null"
@@ -2006,12 +2006,11 @@
           "pipeline": {
             "type": "string",
             "enum": [
-              "current",
               "fast",
               "structured"
             ],
             "title": "Pipeline",
-            "default": "current"
+            "default": "structured"
           }
         },
         "type": "object",

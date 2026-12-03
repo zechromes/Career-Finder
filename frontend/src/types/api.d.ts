@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * Upload Stage
-         * @description Read a PDF into a profile as an upload does (or with the fast or structured pipeline), then check it.
+         * @description Read a PDF into a profile as an upload does (or with the fast pipeline), then check it.
          */
         post: operations["upload_stage_api_playground_upload_post"];
         delete?: never;
@@ -35,7 +35,7 @@ export interface paths {
         put?: never;
         /**
          * Upload Benchmark Stage
-         * @description Run the current single call and the fast path per section model on one resume.
+         * @description Run the structured call real uploads use and the fast path per section model on one resume.
          *
          *     shortcut: runs sequentially inside the request (minutes for several models); move to a
          *     background job if it needs a cancel or more resumes at once.
@@ -915,10 +915,10 @@ export interface components {
             model?: string | null;
             /**
              * Pipeline
-             * @default current
+             * @default structured
              * @enum {string}
              */
-            pipeline: "current" | "fast" | "structured";
+            pipeline: "fast" | "structured";
         };
         /** CacheStatus */
         CacheStatus: {

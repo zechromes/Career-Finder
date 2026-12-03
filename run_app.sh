@@ -49,10 +49,11 @@ fi
 # Only stop processes started by this launcher, including partial startup.
 API_PID=""
 VITE_PID=""
+OLLAMA_PID=""
 cleanup() {
   trap - EXIT INT TERM
   echo "Stopping Career Finder..."
-  for pid in "$API_PID" "$VITE_PID"; do
+  for pid in "$API_PID" "$VITE_PID" "$OLLAMA_PID"; do
     if [ -n "$pid" ]; then
       kill "$pid" 2>/dev/null || true
       wait "$pid" 2>/dev/null || true
@@ -62,6 +63,15 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+# Serve local models for ollama/<name> resume models and the playground. Optional:
+# skipped when Ollama is not installed or is already running (e.g. the desktop app).
+if command -v ollama >/dev/null 2>&1 && ! curl -s http://localhost:11434 >/dev/null 2>&1; then
+  OLLAMA_LOG="${TMPDIR:-/tmp}/career-finder-ollama.log"
+  echo "Starting Ollama at http://localhost:11434 (log: $OLLAMA_LOG)"
+  ollama serve >"$OLLAMA_LOG" 2>&1 &
+  OLLAMA_PID=$!
+fi
 
 # Run the FastAPI API from the project root so it can import the existing
 # pipeline modules and read the project's .env file.

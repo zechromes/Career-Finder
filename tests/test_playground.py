@@ -11,7 +11,7 @@ from PIL import Image
 import tiktoken
 
 from backend import app as web, runs
-from backend.profiles import extraction, upload
+from backend.profiles import extraction, structured_upload, upload
 from backend.schemas.resume import ResumeProfile
 from backend.search import collection, ingestion_log
 from backend.search.query_architect import HydeAd, QueryPlan, SkillCluster
@@ -61,7 +61,9 @@ class PlaygroundTests(unittest.TestCase):
         )
         with patch.object(
             extraction, "extract_text_from_resume", return_value="Candidate. Skills: Python"
-        ), patch.object(upload, "classify_and_extract_resume", return_value=profile):
+        ), patch.object(
+            structured_upload, "extract", return_value=(profile, None, "configured-model")
+        ) as structured:
             response = self.client.post(
                 "/api/playground/upload",
                 files={"resume": ("resume.pdf", pdf(), "application/pdf")},
@@ -69,13 +71,15 @@ class PlaygroundTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["profile"]["name"], "Candidate")
         self.assertEqual(response.json()["check"]["skills_not_in_resume"], ["Kubernetes"])
-        self.assertEqual(response.json()["model"], upload.upload_model_id())
+        self.assertEqual(response.json()["model"], "configured-model")
+        # Without a chosen model the structured pipeline uses the configured upload model.
+        self.assertEqual(structured.call_args.args, ("Candidate. Skills: Python", None))
         self.assertEqual((runs.RUNS, list(runs.RUNS_DIR.iterdir())), ({}, []))
 
     def test_upload_can_compare_a_lighter_model(self):
         profile = ResumeProfile(name="Candidate", source_text="Candidate")
         with patch.object(extraction, "extract_text_from_resume", return_value="Candidate"), patch.object(
-            upload, "classify_and_extract_resume", return_value=profile
+            structured_upload, "extract", return_value=(profile, None, "gpt-4o-mini")
         ) as classify:
             chosen = self.client.post(
                 "/api/playground/upload",
@@ -92,14 +96,23 @@ class PlaygroundTests(unittest.TestCase):
         self.assertEqual(classify.call_args.args, ("Candidate", "gpt-4o-mini"))
         self.assertEqual(rejected.status_code, 422)
         self.assertEqual(classify.call_count, 1)
+        with patch.object(extraction, "extract_text_from_resume", return_value="Candidate"), patch.object(
+            structured_upload, "extract", return_value=(profile, None, "ollama/qwen2.5")
+        ):
+            local = self.client.post(
+                "/api/playground/upload",
+                files={"resume": ("resume.pdf", pdf(), "application/pdf")},
+                data={"model": "ollama/qwen2.5"},
+            )
+        self.assertEqual(local.status_code, 200, local.text)
 
     def test_upload_can_run_the_fast_pipeline(self):
         from backend.profiles import fast_upload
 
         profile = ResumeProfile(name="Candidate", source_text="Candidate")
         with patch.object(extraction, "extract_text_from_resume", return_value="Candidate"), patch.object(
-            fast_upload, "extract", return_value=(profile, "fast pipeline: 3 sections")
-        ) as fast, patch.object(upload, "classify_and_extract_resume") as single:
+            fast_upload, "extract", return_value=(profile, {"name": "Candidate"}, "fast pipeline: 3 sections")
+        ) as fast, patch.object(structured_upload, "extract") as single:
             response = self.client.post(
                 "/api/playground/upload",
                 files={"resume": ("resume.pdf", pdf(), "application/pdf")},
@@ -107,6 +120,7 @@ class PlaygroundTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["model"], "fast pipeline: 3 sections")
+        self.assertEqual(response.json()["structured"], {"name": "Candidate"})
         self.assertEqual(fast.call_args.args, ("Candidate", "gpt-4o-mini"))
         single.assert_not_called()
 
@@ -156,9 +170,10 @@ class PlaygroundTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
         self.assertEqual(body["structured"]["filters"]["career_level"], "graduate")
-        self.assertIn("Count only paid, directly relevant", call.call_args.args[2])
-        self.assertNotIn("{{RAW_RESUME_TEXT}}", call.call_args.args[2])
-        self.assertEqual(call.call_args.args[3], text)
+        self.assertIn("counts only the documented dates of `is_paid_relevant` roles", call.call_args.args[2])
+        self.assertNotIn("<example_resume>", call.call_args.args[2])
+        # The one-shot example comes first in the user message, then the resume.
+        self.assertTrue(call.call_args.args[3].endswith(f"<resume>\n{text}\n</resume>"))
         profile = body["profile"]
         self.assertEqual(profile["name"], "Alex Example")
         self.assertEqual(profile["work_history"], ["Data Intern | Example Co | January 2024 – June 2024 | Built SQL reports."])
@@ -175,7 +190,7 @@ class PlaygroundTests(unittest.TestCase):
 
     def test_upload_reports_a_non_resume(self):
         with patch.object(extraction, "extract_text_from_resume", return_value="Invoice"), patch.object(
-            upload, "classify_and_extract_resume", side_effect=ValueError("Not a resume.")
+            structured_upload, "extract", side_effect=ValueError("Not a resume.")
         ):
             response = self.client.post(
                 "/api/playground/upload",
@@ -193,10 +208,10 @@ class PlaygroundTests(unittest.TestCase):
         def fast_extract(_, model):
             if model == "broken-model":
                 raise RuntimeError("provider down")
-            return fast, f"fast pipeline: 2 sections with {model}"
+            return fast, None, f"fast pipeline: 2 sections with {model}"
 
         with patch.object(extraction, "extract_text_from_resume", return_value=text), patch.object(
-            upload, "classify_and_extract_resume", return_value=baseline
+            structured_upload, "extract", return_value=(baseline, None, "baseline-model")
         ), patch.object(fast_upload, "extract", side_effect=fast_extract):
             response = self.client.post(
                 "/api/playground/upload-benchmark",
@@ -217,7 +232,7 @@ class PlaygroundTests(unittest.TestCase):
         self.assertTrue(body["labelled"])
         self.assertEqual(len(body["runs"]), 6)
         rows = {row["config"]: row for row in body["configs"]}
-        self.assertEqual(list(rows)[0], f"current:{upload.upload_model_id()}")
+        self.assertEqual(list(rows)[0], f"structured:{upload.upload_model_id()}")
         light = rows["fast:light-model"]
         self.assertEqual(light["success_rate"], 1.0)
         self.assertEqual(light["metrics"]["level_correct"], 1.0)

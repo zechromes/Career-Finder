@@ -52,7 +52,7 @@ class WorldwideSearchTests(unittest.TestCase):
             {"results": []}
         ).encode()
         with patch(
-            "backend.search.collection.urlopen", return_value=response
+            "backend.search.adzuna.urlopen", return_value=response
         ) as request, patch.dict(
             "os.environ",
             {

@@ -65,7 +65,7 @@ def _asks_more_years(ad, years):
 
 
 def _generate(prompt):
-    from backend.profiles.extraction import profile_llm, profile_model_id
+    from backend.models import profile_llm, profile_model_id
 
     return profile_llm(profile_model_id("openai")).with_structured_output(_Ads).invoke(prompt).ads
 

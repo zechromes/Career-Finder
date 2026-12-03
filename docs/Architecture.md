@@ -57,8 +57,9 @@ are rejected. Text is extracted locally; scanned pages use Tesseract OCR locally
 (`OPENAI_RESUME_CHECK_MODEL`, default `gpt-4o-mini`) and one structured request that fills
 the schema in [Resume_extraction_structure.md](Resume_extraction_structure.md): filters,
 retrieval and evaluation context (`OPENAI_UPLOAD_MODEL`, default `claude-haiku-5-5` with
-reasoning off, using the Anthropic key from Settings). Code maps the result onto the
-profile. There is no model selector in the app. The schema has no skill groups or keyword lines, so a real
+reasoning off, using the Anthropic key from Settings). That file holds the whole prompt:
+the rules and schema above `### EXAMPLE` are the system message; the one-shot example
+and the resume form the user message. Code maps the result onto the profile. There is no model selector in the app. The schema has no skill groups or keyword lines, so a real
 search builds one query from all skills and no keyword queries until query building
 moves to the query architect.
 
@@ -104,7 +105,9 @@ has assessments, confirming a changed profile returns 409: start a new search in
 
 Code: [collection.py](../backend/search/collection.py), [adaptive.py](../backend/search/adaptive.py),
 [filters.py](../backend/search/filters.py), [seek.py](../backend/search/seek.py),
-[google_jobs.py](../backend/search/google_jobs.py), [locations.py](../backend/search/locations.py).
+[google_jobs.py](../backend/search/google_jobs.py), [locations.py](../backend/search/locations.py),
+[adzuna.py](../backend/search/adzuna.py), [postings.py](../backend/search/postings.py)
+(field parsing, age and location filters, deduplication).
 
 ### Boards
 
@@ -326,7 +329,7 @@ request is sent to a different provider.
 
 | Setting | Claude | GPT | Gemini |
 | --- | --- | --- | --- |
-| Default model | `claude-sonnet-5-5` | `gpt-6.1-sol` (low reasoning) | `gemini-4-hydrogen` (low thinking) |
+| Default model | `claude-sonnet-5-5` | `gpt-6.1-terra` (low reasoning) | `gemini-4-hydrogen` (low thinking) |
 | Workers (cap 8) | 4 | 4 | 2 |
 | Request timeout | 180 s | 180 s (`GPT_EVALUATION_TIMEOUT_SECONDS`, 30–600) | 90 s |
 | SDK retries | 1 | 1 | 0 (shared pacing/backoff, up to 2 app retries) |

@@ -150,12 +150,12 @@ def research(llm, job, posting):
 
 
 def generate(profile, job):
-    from backend.evaluation.providers import create_evaluation_llm, evaluation_model_id
+    from backend.models import evaluation_llm, evaluation_model_id
     from backend.evaluation.structured_output import required_output_schema
 
     source = _resume_text(profile)[:MAX_RESUME]
     posting = (job.get("job_description") or "")[:MAX_POSTING]
-    llm = create_evaluation_llm(PROVIDER)
+    llm = evaluation_llm(PROVIDER)
     facts, sources = research(llm, job, posting)
     prompt = PROMPT.format(
         title=job.get("title", ""),

@@ -99,21 +99,21 @@ onBeforeUnmount(() => store.stop())
         class="mt-8 grid gap-6 border-y border-slate-200 py-6 text-sm sm:grid-cols-2 lg:grid-cols-4 dark:border-slate-700"
       >
         <div>
-          <dt class="text-slate-500 dark:text-slate-400">Location</dt>
+          <dt class="text-slate-600 dark:text-slate-300">Location</dt>
           <dd class="mt-2 font-medium">{{ location }}</dd>
         </div>
         <div>
-          <dt class="text-slate-500 dark:text-slate-400">Work arrangement</dt>
+          <dt class="text-slate-600 dark:text-slate-300">Work arrangement</dt>
           <dd class="mt-2 font-medium">
             {{ !job.work_type || job.work_type === 'unknown' ? 'Not specified' : job.work_type }}
           </dd>
         </div>
         <div>
-          <dt class="text-slate-500 dark:text-slate-400">Salary</dt>
+          <dt class="text-slate-600 dark:text-slate-300">Salary</dt>
           <dd class="mt-2 font-medium">{{ job.salary || 'Not specified' }}</dd>
         </div>
         <div>
-          <dt class="text-slate-500 dark:text-slate-400">Date posted</dt>
+          <dt class="text-slate-600 dark:text-slate-300">Date posted</dt>
           <dd class="mt-2 font-medium">{{ postedDate }}</dd>
         </div>
       </dl>

@@ -45,7 +45,7 @@ class EvaluationModelTests(unittest.TestCase):
             self.assertEqual(
                 options,
                 {
-                    "gpt": "gpt-6.1-sol",
+                    "gpt": "gpt-6.1-terra",
                     "gemini": "gemini-4-hydrogen",
                     "claude": "claude-sonnet-5-5",
                 },

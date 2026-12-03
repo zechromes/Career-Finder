@@ -5,7 +5,7 @@ import os
 import threading
 from urllib.parse import urlencode
 from urllib.request import Request as URLRequest, urlopen
-from backend.profiles.extraction import PROFILE_MODELS, profile_model_id
+from backend.models import PROFILE_MODELS, profile_model_id
 from backend.evaluation.providers import evaluation_model_options
 
 DEFAULT_EVALUATION_PROVIDER = os.getenv("EVALUATION_PROVIDER", "claude")

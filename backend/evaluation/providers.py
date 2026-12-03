@@ -1,7 +1,7 @@
 """Provider models, structured assessments, and bounded request execution."""
 
 from backend.observability import stage, submit, mark
-from backend.evaluation.telemetry import model_request, streaming_options
+from backend.evaluation.telemetry import model_request
 from backend.evaluation.structured_output import (
     required_output_schema,
     validate_assessment_response,
@@ -28,24 +28,13 @@ from backend.evaluation.runtime import (
     retry_invalid_assessment,
 )
 
-EVALUATION_DEFAULTS = {
-    "gemini": "gemini-4-hydrogen",
-    "claude": "claude-sonnet-5-5",
-    "gpt": "gpt-6.1-terra",
-}
-# Playground only: a local model through Ollama's OpenAI-compatible API. Searches keep
-# EVALUATION_DEFAULTS, so Settings and the search form never offer it.
-PLAYGROUND_DEFAULTS = {**EVALUATION_DEFAULTS, "ollama": "qwen3:8b"}
-
-
-# Resolve the provider model override without changing provider identity.
-def evaluation_model_id(provider):
-    if provider not in PLAYGROUND_DEFAULTS:
-        raise ValueError("Evaluation provider must be gemini, claude or gpt.")
-    return (
-        os.getenv(f"{provider.upper()}_EVALUATION_MODEL")
-        or PLAYGROUND_DEFAULTS[provider]
-    )
+from backend.models import (  # noqa: F401 create_evaluation_llm, PLAYGROUND_DEFAULTS: compatibility exports.
+    EVALUATION_DEFAULTS,
+    PLAYGROUND_DEFAULTS,
+    evaluation_model_id,
+    evaluation_reasoning_options,
+    evaluation_llm as create_evaluation_llm,
+)
 
 
 # Expose provider labels and configured model IDs to the interface.
@@ -106,78 +95,6 @@ def _evaluate_concurrently(
             if on_progress:
                 on_progress(successful, failed, len(jobs))
     return [result for result in results if result is not None]
-
-
-def evaluation_reasoning_options(provider):
-    """Low reasoning on every known evaluation model; other overrides keep provider defaults."""
-    model = evaluation_model_id(provider)
-    if provider == "gpt" and model in {"gpt-6.1-sol", "gpt-6.1-terra"}:
-        return {"reasoning_effort": "low"}
-    if provider == "gemini" and model in {"gemini-3.6-flash", "gemini-4-argon", "gemini-4-hydrogen"}:
-        return {"thinking_level": "low"}
-    if provider == "claude" and model == "claude-sonnet-5-5":
-        # Sent as output_config.effort; Sonnet 5.5 otherwise thinks at high effort.
-        return {"reasoning_effort": "low"}
-    return {}
-
-
-def create_evaluation_llm(provider):
-    """Select the evaluation provider independently of the resume model."""
-    if provider == "gemini":
-        from langchain_google_genai import ChatGoogleGenerativeAI
-
-        return ChatGoogleGenerativeAI(
-            model=evaluation_model_id(provider),
-            **streaming_options(provider),
-            **evaluation_reasoning_options(provider),
-            # Gemini uses fixed sampling defaults; omit unsupported overrides.
-            # The shared policy controls retries and cooldown, avoiding a
-            # separate retry burst from each concurrent SDK request.
-            timeout=90.0,
-            max_retries=0,
-        )
-    if provider == "claude":
-        from langchain_anthropic import ChatAnthropic
-
-        return ChatAnthropic(
-            model=evaluation_model_id(provider),
-            **streaming_options(provider),
-            # Adaptive thinking counts toward max_tokens, and each requirement can
-            # list several resume quotes; 16,000 is the safe non-streaming ceiling.
-            default_request_timeout=180.0,
-            max_retries=1,
-            max_tokens=16000,
-            **evaluation_reasoning_options(provider),
-        )
-    if provider == "gpt":
-        from langchain_openai import ChatOpenAI
-
-        try:
-            timeout = min(
-                600, max(30, int(os.getenv("GPT_EVALUATION_TIMEOUT_SECONDS", "180")))
-            )
-        except ValueError:
-            timeout = 180
-        return ChatOpenAI(
-            model=evaluation_model_id(provider),
-            **streaming_options(provider),
-            timeout=float(timeout),
-            max_retries=1,
-            **evaluation_reasoning_options(provider),
-        )
-    if provider == "ollama":
-        from langchain_openai import ChatOpenAI
-
-        return ChatOpenAI(
-            model=evaluation_model_id(provider),
-            base_url=os.getenv("OLLAMA_BASE_URL") or "http://localhost:11434/v1",
-            # Ollama ignores the key, but the client requires one.
-            api_key="ollama",
-            # Local generation of the full assessment is slow on a laptop.
-            timeout=600.0,
-            max_retries=0,
-        )
-    raise ValueError("Evaluation provider must be gemini, claude or gpt.")
 
 
 # Failures that mean a provider cannot evaluate at all right now. Timeouts and

@@ -176,10 +176,3 @@ def restore_resume(profile_id: str, destination: Path):
                     409, "The saved resume file is missing. Upload the resume again."
                 )
             shutil.copy2(source, destination / "resume.pdf")
-
-
-# Preserve legacy imports; route declarations live in backend.routers.profiles.
-from backend.routers.profiles import build_router
-import sys
-
-router = build_router(sys.modules[__name__])

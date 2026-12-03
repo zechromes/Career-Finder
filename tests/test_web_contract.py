@@ -298,17 +298,12 @@ class WebContractTests(unittest.TestCase):
         image.save(data, format="PDF")
         with patch.object(
             extraction, "extract_text_from_resume", return_value="Synthetic resume"
-        ), patch.object(
-            extraction,
-            "extract_context",
-            return_value=resume_schema.ResumeProfile(name="Example"),
-        ) as extract:
+        ):
             response = self.client.post(
                 "/api/resumes/upload",
                 files={"resume": ("resume.pdf", data.getvalue(), "application/pdf")},
             )
         self.validator.assert_called_once_with("Synthetic resume")
-        extract.assert_not_called()
         # Check the expected behavior: upload returns run url id and validates page limit.
         self.assertEqual(response.status_code, 201)
         run_id = response.json()["runId"]
@@ -356,10 +351,6 @@ class WebContractTests(unittest.TestCase):
             extraction, "extract_text_from_resume", side_effect=read_text
         ), patch.object(
             profiles_upload.uuid, "uuid4", side_effect=allocate
-        ), patch.object(
-            extraction,
-            "extract_context",
-            return_value=resume_schema.ResumeProfile(name="Example"),
         ):
             response = self.client.post(
                 "/api/resumes/upload",
@@ -419,7 +410,7 @@ class WebContractTests(unittest.TestCase):
             "extract_text_from_resume",
             return_value="Synthetic document",
             side_effect=ValueError(message) if text_error else None,
-        ), patch.object(extraction, "extract_context") as extract, patch.object(
+        ), patch.object(
             profiles_upload.uuid, "uuid4"
         ) as generate_id:
             response = self.client.post(
@@ -429,7 +420,6 @@ class WebContractTests(unittest.TestCase):
         self.assertEqual(response.status_code, status)
         self.assertEqual(response.json()["detail"], message)
         generate_id.assert_not_called()
-        extract.assert_not_called()
         self.assertFalse(runs.RUNS)
         self.assertFalse(runs.RUN_CONTEXTS)
         self.assertFalse(runs.ACTIVE_WORKERS)

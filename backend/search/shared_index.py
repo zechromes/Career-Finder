@@ -11,6 +11,7 @@ import threading
 import time
 import uuid
 
+from backend.models import EMBEDDING_MODEL
 from backend.paths import JOB_INDEX_DIR
 from backend.search.ranking import BM25Index
 
@@ -51,7 +52,7 @@ def publish(documents, scope_dir, embeddings, should_cancel=None):
             [doc.page_content, doc.metadata], sort_keys=True, ensure_ascii=False
         )
         version_id = hashlib.sha256(
-            ("focused-v1:text-embedding-3-small:" + posting_id + payload).encode()
+            (f"focused-v1:{EMBEDDING_MODEL}:" + posting_id + payload).encode()
         ).hexdigest()
         doc.metadata.update(
             posting_id=posting_id, version_id=version_id, last_seen_at=now

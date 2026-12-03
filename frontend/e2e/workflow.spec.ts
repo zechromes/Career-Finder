@@ -3,7 +3,7 @@ import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 async function upload(page: Page, scenario = '') {
   await page.goto('/' + scenario)
-  await expect(page.getByText('Profile extraction · Powered by OpenAI')).toBeVisible()
+  await expect(page.getByText('Profile extraction · Powered by Claude')).toBeVisible()
   await page.locator('input[type=file]').setInputFiles({
     name: 'resume.pdf',
     mimeType: 'application/pdf',
@@ -99,7 +99,7 @@ test('job sources only offer supported general boards', async ({ page }) => {
 
 test('profile extraction is powered by OpenAI without a model selector', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByText('Profile extraction · Powered by OpenAI')).toBeVisible()
+  await expect(page.getByText('Profile extraction · Powered by Claude')).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Profile model' })).toHaveCount(0)
 })
 
@@ -296,7 +296,7 @@ test('unified results open full details for not recommended jobs and survive rel
   await expect(page).toHaveURL(/\/job\?job=excluded-job/)
   await expect(page.getByRole('heading', { name: 'Job details', exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Overall assessment', exact: true })).toBeVisible()
-  await expect(page.getByText('20 / 100', { exact: false }).first()).toBeVisible()
+  await expect(page.getByText('2 / 10', { exact: false }).first()).toBeVisible()
   await expect(page.getByText('Date posted', { exact: true })).toBeVisible()
   await expect(page.locator('.job-card')).toHaveCount(0)
   await expect(

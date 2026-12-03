@@ -107,7 +107,8 @@ def _profile_input(profile, roles):
 
 
 def _generate(text):
-    from backend.profiles.extraction import profile_model_id, structured_output
+    from backend.models import profile_model_id
+    from backend.profiles.extraction import structured_output
 
     return structured_output(profile_model_id("openai"), QueryPlan, SYSTEM, text)
 

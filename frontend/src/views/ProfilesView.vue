@@ -140,7 +140,7 @@ function continueProfile(id: string, fresh = false) {
   </template>
   <template v-else>
     <div class="mb-4 flex items-center justify-between gap-4">
-      <p class="text-sm text-slate-500 dark:text-slate-400">
+      <p class="text-sm text-slate-600 dark:text-slate-300">
         {{ profiles.length }} saved {{ profiles.length === 1 ? 'resume' : 'resumes' }}
       </p>
       <div
@@ -293,7 +293,7 @@ function continueProfile(id: string, fresh = false) {
             >
               {{ profile.profile.name || 'Name not provided' }}
             </h2>
-            <p class="shrink-0 text-xs leading-7 text-slate-500 dark:text-slate-400">
+            <p class="shrink-0 text-xs leading-7 text-slate-600 dark:text-slate-300">
               Last updated
               {{
                 new Date(profile.updated_at * 1000).toLocaleDateString('en-AU', {
@@ -320,7 +320,7 @@ function continueProfile(id: string, fresh = false) {
           </p>
           <dl class="grid grid-cols-2 gap-3 text-sm">
             <div>
-              <dt class="text-xs font-medium text-slate-500 dark:text-slate-400">Experience</dt>
+              <dt class="text-xs font-medium text-slate-600 dark:text-slate-300">Experience</dt>
               <dd class="mt-1 font-medium">
                 {{
                   profile.profile.years_of_experience == null
@@ -330,7 +330,7 @@ function continueProfile(id: string, fresh = false) {
               </dd>
             </div>
             <div>
-              <dt class="text-xs font-medium text-slate-500 dark:text-slate-400">
+              <dt class="text-xs font-medium text-slate-600 dark:text-slate-300">
                 Search location
               </dt>
               <dd class="mt-1 break-words font-medium">
@@ -338,14 +338,14 @@ function continueProfile(id: string, fresh = false) {
               </dd>
             </div>
             <div class="col-span-2">
-              <dt class="text-xs font-medium text-slate-500 dark:text-slate-400">Target roles</dt>
+              <dt class="text-xs font-medium text-slate-600 dark:text-slate-300">Target roles</dt>
               <dd class="mt-1 break-words font-medium leading-6">
                 {{ profile.preferences?.queries?.join(' · ') || 'Choose roles when you continue' }}
               </dd>
             </div>
           </dl>
           <div v-if="profile.profile.tech_skills?.length">
-            <p class="mb-2 text-xs font-medium text-slate-500 dark:text-slate-400">Key skills</p>
+            <p class="mb-2 text-xs font-medium text-slate-600 dark:text-slate-300">Key skills</p>
             <div class="flex flex-wrap gap-2">
               <span
                 v-for="(skill, index) in profile.profile.tech_skills.slice(0, 5)"
@@ -354,7 +354,7 @@ function continueProfile(id: string, fresh = false) {
                 >{{ skill }}</span
               ><span
                 v-if="profile.profile.tech_skills.length > 5"
-                class="py-1 text-xs text-slate-500 dark:text-slate-400"
+                class="py-1 text-xs text-slate-600 dark:text-slate-300"
                 >+{{ profile.profile.tech_skills.length - 5 }} more</span
               >
             </div>
@@ -442,13 +442,13 @@ function continueProfile(id: string, fresh = false) {
 <!-- Component presentation and interaction styling. -->
 <style scoped>
 .view-switch {
-  @apply inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition-colors hover:text-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:text-slate-400 dark:hover:text-indigo-300;
+  @apply inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 transition-colors hover:text-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:text-slate-300 dark:hover:text-indigo-300;
 }
 .view-switch-active {
   @apply bg-white text-indigo-700 shadow-sm dark:bg-slate-700 dark:text-indigo-200;
 }
 .table-action {
-  @apply inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:opacity-50 dark:text-slate-400 dark:hover:bg-indigo-950 dark:hover:text-indigo-200;
+  @apply inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-indigo-950 dark:hover:text-indigo-200;
 }
 .table-action-delete {
   @apply hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950 dark:hover:text-rose-200;

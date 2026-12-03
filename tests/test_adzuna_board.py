@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from backend.search import collection
+from backend.search import adzuna
 from backend.search.collection import _country_for_location, fetch_job_vacancies
 
 
@@ -41,7 +41,7 @@ class AdzunaBoardTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as directory, patch.dict(
             os.environ, {**env, "JOBSPY_DESCRIPTION_CACHE_DIR": directory}
-        ), patch.object(collection, "urlopen", side_effect=responses) as call:
+        ), patch.object(adzuna, "urlopen", side_effect=responses) as call:
             rows = fetch_job_vacancies(
                 ["Data Analyst"], [location], ["adzuna"], adaptive=True, on_error=errors.append
             )

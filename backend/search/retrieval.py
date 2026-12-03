@@ -7,8 +7,10 @@ from backend.evaluation.candidate_fit import (
     posting_exceeds_candidate_level,
     experience_context,
 )
+from backend import models
 from backend.search import rerank
 from backend.search.hyde import HYDE_PREFIX
+from backend.search.postings import _location_matches
 from backend.search.query_architect import KEYWORDS_PREFIX
 from backend.search.ranking import fusion_scores, reciprocal_rank_fusion
 from backend.search.shared_index import read_scope, corpus
@@ -54,9 +56,7 @@ def retrieve_relevant_jobs(
     with_scores: put each job's fused RRF score in metadata["retrieval_score"] (0 if unranked).
     hydrate: False keeps the focused text as page_content, for a later reranker."""
     from langchain_chroma import Chroma
-    from langchain_openai import OpenAIEmbeddings
-
-    embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
+    embeddings = models.embeddings()
     scope = read_scope(persist_dir)
     settings = {}
     if scope:
@@ -236,9 +236,3 @@ def retrieve_relevant_jobs(
         f"Retrieved {len(relevant_docs)} semantically relevant jobs from the database."
     )
     return relevant_docs
-
-
-def _location_matches(job_location: str, requested_locations: list[str]) -> bool:
-    from backend.search.locations import location_matches
-
-    return location_matches(job_location, requested_locations)

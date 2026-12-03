@@ -85,6 +85,7 @@ limits and the collection budget.
 | [docs/PRD.md](docs/PRD.md) | Product requirements and acceptance criteria |
 | [docs/Architecture.md](docs/Architecture.md) | How the pipeline, storage and API work |
 | [docs/stack.md](docs/stack.md) | Languages, frameworks, libraries and models used |
+| [docs/UI_DESIGN.md](docs/UI_DESIGN.md) | Colours, type, components, pages and accessibility rules for the interface |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Setup, configuration, checks, scripts, tracing |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Dated decisions and rejected proposals |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Open work |

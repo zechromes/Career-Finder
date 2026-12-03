@@ -8,7 +8,6 @@ from unittest.mock import Mock, patch
 from collections import defaultdict, deque
 from langchain_core.documents import Document
 from backend.schemas.resume import ResumeProfile
-from backend.profiles.upload import classify_and_extract_resume, ResumeVerificationError
 from backend.evaluation.cache import cached_assessment
 from backend.evaluation import orchestration
 from backend.evaluation.runtime import EvaluationFailure
@@ -29,46 +28,6 @@ class ReviewTests(unittest.TestCase):
         return ResumeProfile(
             name="Example", headline="Developer", profile="Builds software"
         )
-
-    def test_combined_intake_accepts_once_and_rejects_invalid_outputs(self):
-        # Uploads default to Claude; this exercises the OpenAI client path.
-        with patch.dict("os.environ", {"OPENAI_UPLOAD_MODEL": "gpt-4o-mini"}), patch(
-            "langchain_openai.ChatOpenAI"
-        ) as client:
-            invoke = client.return_value.with_structured_output.return_value.invoke
-            invoke.return_value = {
-                "document_type": "resume",
-                "profile": self.profile().model_dump(),
-            }
-            # The original text is attached by the app, never requested from the model.
-            self.assertEqual(
-                classify_and_extract_resume("Synthetic CV"),
-                self.profile().model_copy(update={"source_text": "Synthetic CV"}),
-            )
-            schema = client.return_value.with_structured_output.call_args.args[0]
-            self.assertNotIn(
-                "source_text", schema.model_json_schema()["$defs"]["ExtractedProfile"]["properties"]
-            )
-            invoke.assert_called_once()
-            self.assertEqual(invoke.call_args.args[0][-1], ("human", "Synthetic CV"))
-            for kind in ("not_resume", "uncertain"):
-                invoke.return_value = {"document_type": kind, "profile": None}
-                with self.assertRaises(ValueError) as caught:
-                    classify_and_extract_resume("Synthetic document")
-                self.assertNotIsInstance(caught.exception, ResumeVerificationError)
-            for result in (
-                None,
-                {},
-                {"document_type": "resume", "profile": None},
-                {"document_type": "not_resume", "profile": self.profile().model_dump()},
-            ):
-                invoke.return_value = result
-                with self.assertRaises(ResumeVerificationError):
-                    classify_and_extract_resume("Synthetic document")
-            invoke.side_effect = RuntimeError("private details")
-            with self.assertRaises(ResumeVerificationError) as caught:
-                classify_and_extract_resume("Synthetic document")
-            self.assertNotIn("private details", str(caught.exception))
 
     def test_cache_reuse_identity_expiry_corruption_and_deletion(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -386,6 +345,21 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(operation.call_count, 5)
 
 
+class StructuredPromptTests(unittest.TestCase):
+    def test_example_fits_the_schema_and_only_the_user_message_holds_resumes(self):
+        from backend.profiles import structured_upload
+        from backend.schemas.resume import StructuredResume
+
+        system = structured_upload.system_prompt()
+        user = structured_upload.user_prompt("Synthetic CV")
+        example = user.split("<example_output>")[1].split("</example_output>")[0]
+        StructuredResume.model_validate_json(example)
+        self.assertIn("Never copy contact information", system)
+        self.assertNotIn("Priya Raman", system)
+        self.assertLess(user.index("Priya Raman"), user.index("<resume>\nSynthetic CV\n</resume>"))
+        self.assertNotIn("{{RAW_RESUME_TEXT}}", user)
+
+
 class ResumeReaderModelTests(unittest.TestCase):
     def test_reasoning_models_get_effort_and_older_models_keep_temperature(self):
         from backend.profiles import extraction
@@ -402,17 +376,16 @@ class ResumeReaderModelTests(unittest.TestCase):
             extraction.profile_llm("gpt-5-mini")
             self.assertEqual(client.call_args.kwargs["reasoning_effort"], "minimal")
 
-    def test_claude_and_gemini_models_use_their_own_provider(self):
+    def test_claude_and_ollama_models_use_their_own_provider(self):
         from backend.profiles import extraction
 
         with patch("langchain_anthropic.ChatAnthropic") as claude, patch(
-            "langchain_google_genai.ChatGoogleGenerativeAI"
-        ) as gemini, patch("langchain_openai.ChatOpenAI") as openai:
+            "langchain_openai.ChatOpenAI"
+        ) as openai:
             extraction.profile_llm("claude-haiku-5-5")
             extraction.profile_llm("claude-sonnet-5-5")
             extraction.profile_llm("claude-opus-5-5")
-            extraction.profile_llm("gemini-3.8-flash")
-            extraction.profile_llm("gemini-3.5-flash-lite")
+            extraction.profile_llm("ollama/qwen2.5")
         haiku, sonnet, opus = claude.call_args_list
         self.assertEqual(haiku.kwargs["model"], "claude-haiku-5-5")
         self.assertEqual(haiku.kwargs["max_tokens"], 16000)
@@ -420,11 +393,12 @@ class ResumeReaderModelTests(unittest.TestCase):
         self.assertEqual(haiku.kwargs["thinking"], {"type": "disabled"})
         self.assertEqual(sonnet.kwargs["thinking"], {"type": "between_tools"})
         self.assertNotIn("thinking", opus.kwargs)
-        self.assertEqual(opus.kwargs["model_kwargs"], {"output_config": {"effort": "low"}})
-        flash, lite = gemini.call_args_list
-        self.assertEqual(flash.kwargs["thinking_budget"], 0)
-        self.assertEqual(lite.kwargs["thinking_level"], "minimal")
-        openai.assert_not_called()
+        for claude in (haiku, sonnet, opus):
+            self.assertEqual(claude.kwargs["reasoning_effort"], "low")
+            self.assertNotIn("model_kwargs", claude.kwargs)
+        (ollama,) = openai.call_args_list
+        self.assertEqual(ollama.kwargs["model"], "qwen2.5")
+        self.assertEqual(ollama.kwargs["base_url"], "http://localhost:11434/v1")
 
     def test_claude_calls_the_schema_tool_itself_instead_of_being_forced(self):
         from types import SimpleNamespace
