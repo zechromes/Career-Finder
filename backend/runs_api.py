@@ -135,6 +135,29 @@ def cover_letter(run_id, key):
     return _write_for_job(run_id, key, "cover_letter", letters.generate, "Cover letter")
 
 
+def cover_letter_docx(run_id, key):
+    """Download the letter saved with one job as a Word file."""
+    from urllib.parse import quote
+
+    from fastapi.responses import Response
+
+    from backend.profiles import cover_letter as letters
+
+    with runs.RUNS_LOCK:
+        runs.snapshot(run_id)
+        row = _result_row(runs.RUNS[run_id], key)
+        letter = (row or {}).get("cover_letter")
+        if not letter:
+            raise HTTPException(404, "This job has no cover letter yet.")
+        letter = dict(letter)
+    name = " ".join(filter(None, [letter.get("name"), "Cover Letter"])) + ".docx"
+    return Response(
+        letters.to_docx(letter),
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
+    )
+
+
 def _write_for_job(run_id, key, field, generate, label):
     """The model call happens outside the lock; the result is attached to the job afterwards."""
     import copy

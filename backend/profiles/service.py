@@ -17,7 +17,6 @@ import backend.profiles.storage as storage
 def save_completed_search_profile(run_id):
     """Save a reusable workspace after successful completion; keep results on failure."""
     from backend.schemas.saved_profiles import SavedProfileInput
-    from backend.profiles.storage import create_profile, update_profile
 
     # Take a copy of the completed run for profile saving.
     # The slower profile-save work below happens after releasing this lock.
@@ -26,13 +25,17 @@ def save_completed_search_profile(run_id):
             return
         run = copy.deepcopy(runs.RUNS[run_id])
     try:
+        # Is this search already linked to a saved profile? Then update it, not create one.
         profile_id = run.get("saved_profile_id")
         existing = storage.read_profile(profile_id) if profile_id else None
         profile = ResumeProfile.model_validate(run["profile"])
+        # Newer runs store "preferences"; older ones only have "search_inputs".
         preferences = run.get("preferences") or run.get("search_inputs") or None
+        # Only point at this run as the PDF source if it actually has the PDF.
         source_id = (
             run_id if (runs.RUNS_DIR / run_id / "resume.pdf").is_file() else None
         )
+        # Keep a name the user already chose; otherwise use the name on the resume.
         body = SavedProfileInput(
             name=(
                 existing["name"] if existing else (profile.name or "Saved resume")[:100]
@@ -41,8 +44,13 @@ def save_completed_search_profile(run_id):
             preferences=preferences,
             source_run_id=source_id,
         )
-        saved = update_profile(profile_id, body) if existing else create_profile(body)
+        saved = (
+            storage.update_profile(profile_id, body)
+            if existing
+            else storage.create_profile(body)
+        )
         with storage.LOCK, runs.RUNS_LOCK:
+            # Stop here if the user cancelled or deleted the search meanwhile.
             runs.check_running(run_id)
             # Older profile-only workspaces have no PDF-copy step. Transfer their
             # private state at the same time as attaching the new saved owner.
@@ -62,6 +70,7 @@ def save_completed_search_profile(run_id):
                         dirs_exist_ok=True,
                     )
                 storage.write_profile(saved)
+            # Show the search as saved, and clear any earlier save error.
             runs.update_run(
                 run_id,
                 saved_profile_id=saved["id"],
@@ -69,6 +78,7 @@ def save_completed_search_profile(run_id):
                 profile_save_error=None,
             )
     except Exception:
+        # A failed save must not lose the results: report it and let the user retry.
         if not runs.stopped(run_id):
             runs.update_run(
                 run_id,
@@ -83,6 +93,7 @@ async def create_search_from_profile(profile_id: str, fresh: bool = False):
         # Select and reopen a linked workspace while protecting it from concurrent changes.
         # History recovery and saving the selected run remain inside the same lock.
         with runs.RUNS_LOCK:
+            # Searches that belong to this profile and aren't being deleted.
             candidates = [
                 run
                 for run in runs.RUNS.values()
@@ -101,6 +112,8 @@ async def create_search_from_profile(profile_id: str, fresh: bool = False):
                         run.get("created_at", 0),
                     ),
                 )
+                # When no worker is using the search, restore jobs that were assessed and
+                # written to its history file but are missing from its saved results.
                 if existing["id"] not in runs.ACTIVE_WORKERS:
                     rows = existing.get("recommendations", []) + existing.get(
                         "excluded_recommendations", []
@@ -119,6 +132,7 @@ async def create_search_from_profile(profile_id: str, fresh: bool = False):
                             backup.write_text(json.dumps(existing), encoding="utf-8")
                         for row in recovered:
                             evaluation_service.upsert_assessment(existing["id"], row)
+                        # Recount the totals shown on the results page.
                         existing.update(
                             displayed_jobs=len(existing.get("recommendations", [])),
                             excluded_jobs=len(
@@ -135,17 +149,21 @@ async def create_search_from_profile(profile_id: str, fresh: bool = False):
                             evaluation_total=len(rows) + len(recovered),
                             message=f"Recovered {len(recovered)} previous jobs from this search history.",
                         )
+                        # Rebuild the Excel export so it includes the recovered jobs.
                         export_jobs_excel(
                             existing.get("recommendations", []),
                             runs.RUNS_DIR / existing["id"] / "relevant_jobs.xlsx",
                         )
+                # Link the reopened search to the profile and its current name.
                 existing.update(
                     saved_profile_id=profile_id, saved_profile_name=saved["name"]
                 )
                 runs.persist_run(existing["id"])
                 return {"id": existing["id"], "runId": existing["id"]}
+    # No search to reopen (or a fresh one was asked for): start a new one from the profile.
     run_id = uuid.uuid4().hex
     context = profile_to_context(ResumeProfile.model_validate(saved["profile"]))
+    # Copy the saved PDF into the new search's folder; on failure, remove the folder.
     (runs.RUNS_DIR / run_id).mkdir(parents=True)
     try:
         storage.restore_resume(profile_id, runs.RUNS_DIR / run_id)
@@ -179,6 +197,7 @@ def evaluation_cache_directory(run_id):
     """Cache under the owning saved profile, or under the temporary run before saving."""
     with runs.RUNS_LOCK:
         profile_id = runs.RUNS.get(run_id, {}).get("saved_profile_id")
+    # Cached under the profile, assessments survive the temporary search being deleted.
     if profile_id:
         with storage.LOCK:
             path = storage.profile_path(profile_id)

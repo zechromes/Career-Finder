@@ -172,6 +172,27 @@ class CoverLetterTests(unittest.TestCase):
         self.assertEqual(failed.status_code, 503)
         self.assertNotIn("cover_letter", runs.RUNS[run_id]["recommendations"][0])
 
+    def test_saved_letter_downloads_as_word(self):
+        import io
+
+        from docx import Document
+
+        client, run_id = self.api()
+        url = f"/api/searches/{run_id}/cover-letter.docx"
+        self.assertEqual(client.get(url, params={"key": JOB["apply_url"]}).status_code, 404)
+        runs.RUNS[run_id]["recommendations"][0]["cover_letter"] = {
+            **DRAFT,
+            "paragraphs": ["I build Airflow pipelines."],
+            "generated_at": 1_800_000_000,
+        }
+        response = client.get(url, params={"key": JOB["apply_url"]})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("Sam%20Example%20Cover%20Letter.docx", response.headers["content-disposition"])
+        text = [p.text for p in Document(io.BytesIO(response.content)).paragraphs]
+        self.assertEqual(text[0], "Sam Example")
+        self.assertIn("I build Airflow pipelines.", text)
+        self.assertEqual(text[-1], "Sam Example")
+
 
 if __name__ == "__main__":
     unittest.main()

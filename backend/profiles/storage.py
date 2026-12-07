@@ -10,22 +10,24 @@ from fastapi import HTTPException
 from fastapi.responses import FileResponse
 from backend.paths import PROJECT_ROOT
 from backend.schemas.resume import ResumeProfile
-from backend.schemas.contracts import Preferences
 
+# Each saved profile is data/profiles/<id>.json, plus a data/profiles/<id>/ folder for its
+# files (resume.pdf, resume_context.txt, cached evaluations).
 PROFILES_DIR = PROJECT_ROOT / "data" / "profiles"
+
+# One lock for all profile reads and writes, so two requests never edit the same file at once.
+# Reentrant because functions holding it call read_profile, which takes it again.
 LOCK = threading.RLock()
 
-
 # Validate editable profile fields separately from storage metadata.
-from backend.schemas.saved_profiles import SavedProfileInput  # Compatibility export.
-
+from backend.schemas.saved_profiles import SavedProfileInput 
 
 # Add persisted identity, timestamps, and attachment availability to a saved profile.
-from backend.schemas.saved_profiles import SavedProfile  # Compatibility export.
-
+from backend.schemas.saved_profiles import SavedProfile  
 
 # Validate the opaque profile identifier before constructing a storage path.
 def profile_path(profile_id: str) -> Path:
+    # Only accept a 32-character hex id, so a request can't use "../" to reach other files.
     if len(profile_id) != 32 or any(c not in "0123456789abcdef" for c in profile_id):
         raise HTTPException(404, "Profile not found.")
     return PROFILES_DIR / f"{profile_id}.json"
@@ -37,18 +39,20 @@ def read_profile(profile_id: str):
     with LOCK:
         if not path.is_file():
             raise HTTPException(404, "Profile not found.")
+        # Parse through the schema so older files get defaults for fields added later.
         return SavedProfile.model_validate_json(
             path.read_text(encoding="utf-8")
         ).model_dump()
-
 
 # Atomically replace profile metadata and refresh the saved resume context when available.
 def write_profile(data):
     PROFILES_DIR.mkdir(parents=True, exist_ok=True)
     path = profile_path(data["id"])
+    # Write to a temporary file, then swap it in, so a crash never leaves half a file.
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
     temporary.replace(path)
+    # Keep the plain-text resume summary in step with the edited profile.
     if data.get("resume_available"):
         from backend.cli import profile_to_context
 
@@ -72,6 +76,7 @@ def list_profiles():
 # Persist an independent profile, copying the source PDF when a source run is supplied.
 def create_profile(body: SavedProfileInput):
     with LOCK:
+        # Start from the user's input and add the stored fields: id and timestamps.
         now = time.time()
         profile_id = uuid.uuid4().hex
         data = dict(
@@ -89,6 +94,7 @@ def create_profile(body: SavedProfileInput):
             with runs.RUNS_LOCK:
                 # Saving is the other point where an upload is written to disk.
                 runs.commit_upload(body.source_run_id)
+                # The profile needs the original PDF; refuse rather than save it without one.
                 source = runs.RUNS_DIR / body.source_run_id / "resume.pdf"
                 if not source.is_file():
                     raise HTTPException(
@@ -98,6 +104,7 @@ def create_profile(body: SavedProfileInput):
                 destination = profile_path(profile_id).with_suffix("")
                 destination.mkdir(parents=True)
                 try:
+                    # Copy the PDF and write its text summary into the profile's own folder.
                     shutil.copy2(source, destination / "resume.pdf")
                     from backend.cli import profile_to_context
 
@@ -105,18 +112,18 @@ def create_profile(body: SavedProfileInput):
                         profile_to_context(body.profile), encoding="utf-8"
                     )
                     data["resume_available"] = True
+                    # Bring over cached job assessments so the same jobs aren't paid for twice.
                     cached = runs.RUNS_DIR / body.source_run_id / "evaluations"
                     if cached.is_dir():
                         shutil.copytree(
                             cached, destination / "evaluations", dirs_exist_ok=True
                         )
-                    data["job_actions"] = runs.RUNS.get(body.source_run_id, {}).get(
-                        "job_actions", {}
-                    )
-                    data["dismissal_feedback"] = runs.RUNS.get(
-                        body.source_run_id, {}
-                    ).get("dismissal_feedback", {})
+                    # Keep the user's saved/applied/dismissed flags from that search.
+                    source_run = runs.RUNS.get(body.source_run_id, {})
+                    data["job_actions"] = source_run.get("job_actions", {})
+                    data["dismissal_feedback"] = source_run.get("dismissal_feedback", {})
                     saved = write_profile(data)
+                    # Link the search to its new saved profile.
                     if body.source_run_id in runs.RUNS:
                         runs.RUNS[body.source_run_id].update(
                             saved_profile_id=profile_id, saved_profile_name=body.name
@@ -124,8 +131,10 @@ def create_profile(body: SavedProfileInput):
                         runs.persist_run(body.source_run_id)
                     return saved
                 except Exception:
+                    # Remove the half-made folder so a failed save leaves nothing behind.
                     shutil.rmtree(destination, ignore_errors=True)
                     raise
+        # No source search: save the profile on its own, without a PDF.
         return write_profile(data)
 
 
@@ -133,6 +142,7 @@ def create_profile(body: SavedProfileInput):
 def update_profile(profile_id: str, body: SavedProfileInput):
     with LOCK:
         previous = read_profile(profile_id)
+        # The user's edits replace the editable fields; everything below is carried over.
         return write_profile(
             dict(
                 body.model_dump(),
@@ -150,7 +160,8 @@ def update_profile(profile_id: str, body: SavedProfileInput):
 # Remove this saved profile and its attachment without deleting search runs.
 def delete_profile(profile_id: str):
     with LOCK:
-        read_profile(profile_id)
+        read_profile(profile_id)  # Raises 404 if it doesn't exist.
+        # Delete the profile file, then its folder of attachments.
         profile_path(profile_id).unlink()
         shutil.rmtree(profile_path(profile_id).with_suffix(""), ignore_errors=True)
     return {"deleted": True}
@@ -158,8 +169,9 @@ def delete_profile(profile_id: str):
 
 # Serve the saved PDF only when its independent attachment still exists.
 def download_resume(profile_id: str):
-    read_profile(profile_id)
+    read_profile(profile_id)  # Raises 404 if it doesn't exist.
     path = profile_path(profile_id).with_suffix("") / "resume.pdf"
+    # Profiles saved before PDFs were kept have no file to send.
     if not path.is_file():
         raise HTTPException(404, "This older saved profile has no original resume.")
     return FileResponse(path, filename="resume.pdf", media_type="application/pdf")
@@ -170,7 +182,9 @@ def restore_resume(profile_id: str, destination: Path):
     with LOCK:
         saved = read_profile(profile_id)
         source = profile_path(profile_id).with_suffix("") / "resume.pdf"
+        # Older profiles have no PDF and need nothing copied.
         if saved["resume_available"]:
+            # The profile says a PDF exists but the file is gone: ask for a new upload.
             if not source.is_file():
                 raise HTTPException(
                     409, "The saved resume file is missing. Upload the resume again."

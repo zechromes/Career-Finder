@@ -86,6 +86,15 @@ class IngestionLogTests(unittest.TestCase):
         self.assertEqual(counts[("deduplicate", "already in this workspace")], 1)
         self.assertEqual(counts[("filter", "posted too long ago")], 125)
 
+    def test_titles_sharing_no_word_with_a_searched_role_are_dropped(self):
+        # Boards match loosely: a search for "Engineer" can return any posting.
+        kept, log = self.collect(
+            [row(1), row(2, title="Technology Associate"), row(3, title="Kernel Engineering Intern")]
+        )
+        self.assertEqual([job["url"] for job in kept], ["https://example.test/1"])
+        reasons = [(job["stage"], job["reason"]) for job in log.dropped]
+        self.assertEqual(reasons.count(("filter", "title does not match a searched role")), 2)
+
     def test_cache_hits_are_marked_and_searches_append(self):
         log = ingestion_log.IngestionLog()
         with patch(

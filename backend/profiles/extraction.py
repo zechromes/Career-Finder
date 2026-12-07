@@ -22,6 +22,7 @@ def structured_output(model, schema, system, text):
     for Claude's JSON-schema output mode.
     """
     llm = profile_llm(model)
+    # Claude: offer the schema as a tool and take the arguments of its tool call.
     if model.startswith("claude-"):
         message = llm.bind_tools([schema], tool_choice="auto").invoke(
             [
@@ -32,6 +33,7 @@ def structured_output(model, schema, system, text):
         if not message.tool_calls:
             raise RuntimeError("The model answered without the structured output.")
         return schema.model_validate(message.tool_calls[0]["args"])
+    # Other providers support structured output directly.
     return schema.model_validate(
         llm.with_structured_output(schema).invoke([("system", system), ("human", text)])
     )
@@ -52,13 +54,15 @@ def extract_text_from_resume(path: str | BinaryIO):
     with pdfplumber.open(path) as pdf:
         for page in pdf.pages:
             page_text = page.extract_text() or ""
-            # If Extracted text has less than 30 and there is an image
+            # Almost no text but an image on the page: probably a scan, so read it with OCR.
             if len(page_text.strip()) < 30 and page.images:
+                # OCR needs the Tesseract program installed on this machine.
                 executable = shutil.which("tesseract")
                 if not executable:
                     raise ValueError(
                         "This PDF needs OCR. Install Tesseract on the server, then retry, or upload a text-based PDF."
                     )
+                # Save the page as an image in a throwaway folder and let Tesseract read it.
                 with TemporaryDirectory(prefix="career-ocr-") as directory:
                     image = Path(directory) / "page.png"
                     page.to_image(resolution=180).save(str(image))
@@ -88,6 +92,7 @@ def embed_and_store_profile(profile: ResumeProfile, persist_dir="vector_db"):
 
     from langchain_chroma import Chroma
     from langchain_core.documents import Document
+    # The profile as text, wrapped as one document tagged as the candidate's resume.
     profile_content = profile_embedding_text(profile)
 
     doc = Document(
@@ -101,6 +106,7 @@ def embed_and_store_profile(profile: ResumeProfile, persist_dir="vector_db"):
     if not os.path.exists(persist_dir):
         os.makedirs(persist_dir)
 
+    # Embed the document and save it in the local vector database.
     vector_storage = Chroma.from_documents(
         documents=[doc], embedding=embedder, persist_directory=persist_dir
     )

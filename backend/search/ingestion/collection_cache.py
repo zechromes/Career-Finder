@@ -11,11 +11,14 @@ from pathlib import Path
 
 from backend.paths import JOB_COLLECTION_CACHE_DIR
 
+# 64 shared locks; each cache entry uses one picked from its hash, so two identical
+# searches wait for each other while different searches rarely do.
 _LOCKS = [threading.Lock() for _ in range(64)]
 LOGGER = logging.getLogger(__name__)
 
 
 def _integer_setting(name, default, maximum):
+    """A whole-number setting from the environment, kept between 0 and `maximum`."""
     try:
         return min(maximum, max(0, int(os.getenv(name, str(default)))))
     except ValueError:
@@ -23,7 +26,11 @@ def _integer_setting(name, default, maximum):
 
 
 class CollectionCache:
+    """Saved results of recent job-board searches, one JSON file per set of search settings."""
+
     def __init__(self, directory=None, ttl=None, max_entries=None, clock=time.time):
+        # Arguments are for tests; normally the environment or defaults decide:
+        # entries live 15 minutes (ttl, seconds), and at most 256 are kept.
         self.directory = Path(
             directory
             or os.getenv("JOB_COLLECTION_CACHE_DIR")
@@ -42,6 +49,7 @@ class CollectionCache:
         self.clock = clock
 
     def _read(self, path):
+        """The cached jobs if the entry is valid and fresh; otherwise None (a cache miss)."""
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
             age = self.clock() - payload["fetched_at"]
@@ -65,10 +73,12 @@ class CollectionCache:
                     return None
                 return jobs
         except (OSError, ValueError, TypeError, KeyError):
-            pass
+            pass  # Missing or damaged file: treat as a miss.
         return None
 
     def _write(self, path, jobs):
+        """Save jobs for this entry, then delete expired entries and the oldest beyond the limit."""
+        # Write to a temporary file and swap it in, so readers never see half a file.
         temporary = path.with_name(f".{uuid.uuid4().hex}.tmp")
         try:
             self.directory.mkdir(parents=True, exist_ok=True)
@@ -92,9 +102,11 @@ class CollectionCache:
                     entry.unlink(missing_ok=True)
                 else:
                     entries.append((modified, entry))
+            # Over the limit: delete the oldest entries first.
             for _, entry in sorted(entries)[: max(0, len(entries) - self.max_entries)]:
                 entry.unlink(missing_ok=True)
         except (OSError, ValueError, TypeError):
+            # The cache is optional: a failed write still returns the collected jobs.
             LOGGER.warning(
                 "Collection cache write unavailable; using collected results."
             )
@@ -109,20 +121,24 @@ class CollectionCache:
         cancelled = should_cancel or (lambda: False)
         if cancelled():
             return [], False
+        # Cache turned off by settings: always fetch fresh and store nothing.
         if self.ttl <= 0 or self.max_entries <= 0:
             jobs, _ = fetch()
             return ([] if cancelled() else jobs), False
+        # The file name is a hash of the search settings, so identical searches share it.
         digest = hashlib.sha256(
             json.dumps(parameters, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
         path = self.directory / f"{digest}.json"
         lock = _LOCKS[int(digest[:8], 16) % len(_LOCKS)]
+        # Wait for the lock in short steps so a cancel is noticed while waiting.
         while not lock.acquire(timeout=0.1):
             if cancelled():
                 return [], False
         try:
             if cancelled():
                 return [], False
+            # Cache hit: return the stored jobs without contacting any job board.
             if not force_refresh:
                 jobs = self._read(path)
                 if jobs is not None:
@@ -132,6 +148,7 @@ class CollectionCache:
                 path.unlink(missing_ok=True)
             except OSError:
                 pass
+            # Cache miss: run the real search.
             jobs, safe_to_cache = fetch()
             if cancelled():
                 return [], False

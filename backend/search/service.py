@@ -45,6 +45,7 @@ def retry_external_call(operation, attempts=3):
             return operation()
         except Exception as exc:
             last_error = exc
+            # Wait 1s, then 2s, ... before the next try; no wait after the last one.
             if attempt < attempts - 1:
                 time.sleep(2**attempt)
     raise last_error
@@ -201,6 +202,8 @@ def execute_job_search(run_id, resume_path, options):
                     )
                 },
             )
+        # Stop here if the user cancelled. Apply the search filters, and in Find more
+        # drop postings this search has already shown.
         runs.check_running(run_id)
         work_type = options.get("work_type", "any")
         seniority = options.get("seniority", "auto")
@@ -212,6 +215,7 @@ def execute_job_search(run_id, resume_path, options):
                     jobs, unseen, known=seen_postings, workspace=seen_postings
                 )
             jobs = unseen
+        # Save what was dropped and why, next to the run.
         ingestion_log.save(
             run_dir,
             ingestion,
@@ -223,11 +227,13 @@ def execute_job_search(run_id, resume_path, options):
                 append=append,
             ),
         )
+        # Nothing found only because boards were busy: tell the user to try later.
         if not jobs and rate_limited and not scrape_errors:
             scrape_errors.append(
                 "Job boards are busy right now. Try again in a few minutes."
             )
             runs.update_run(run_id, scrape_errors=list(scrape_errors))
+        # No jobs left: finish the run now; there is nothing to match or evaluate.
         if not jobs:
             _finish_without_new_jobs(
                 run_id, append, scrape_errors, previous, ingestion, jobs_csv,
@@ -249,6 +255,8 @@ def execute_job_search(run_id, resume_path, options):
             message=f"Collected {len(jobs)} vacancies; ranking against your resume",
         )
 
+        # Embed the jobs into the shared vector index (retried on network hiccups),
+        # then write them to the CSV export.
         runs.update_run(run_id, phase=3, phase_label="Semantic matching")
         retry_external_call(
             lambda: collection.vectorize_jobs_to_db(
@@ -269,6 +277,7 @@ def execute_job_search(run_id, resume_path, options):
             candidate_profile, options, db_dir, work_type, seniority,
             dismissal_feedback, append, seen_postings,
         )
+        # A fresh search starts with an empty "already shown" history.
         if not append:
             history_path.write_text("[]", encoding="utf-8")
         # Return every relevant semantic match to the UI; the frontend handles
@@ -298,6 +307,7 @@ def execute_job_search(run_id, resume_path, options):
             # Other lock-using callbacks wait, preventing conflicting updates to the same job.
             with runs.RUNS_LOCK:
                 runs.check_running(run_id)
+                # A job assessed before keeps its original "Date added".
                 existing = next(
                     (
                         row
@@ -312,6 +322,7 @@ def execute_job_search(run_id, resume_path, options):
                     if existing is not None
                     else datetime.now(timezone.utc).isoformat()
                 )
+                # Append to the journal, show it on the page, and remember the job as seen.
                 with (run_dir / "job_assessments.jsonl").open(
                     "a", encoding="utf-8"
                 ) as output:
@@ -358,6 +369,7 @@ def execute_job_search(run_id, resume_path, options):
                                 }
                             )
                     failed_path.write_text(json.dumps(failed_documents))
+                # Refresh the counts the page shows.
                 runs.update_run(
                     run_id,
                     last_search_added=len(runs.RUNS[run_id].get("recommendations", []))
@@ -385,7 +397,7 @@ def execute_job_search(run_id, resume_path, options):
             failed_documents.append(
                 {"page_content": job.page_content, "metadata": job.metadata}
             )
-            (run_dir / "failed_jobs.json").write_text(json.dumps(failed_documents))
+            failed_path.write_text(json.dumps(failed_documents))
             # Save actionable causes instead of an exception class alone. Do
             # not record provider payloads that may contain resume text/keys.
             evaluation_errors.append(
@@ -435,6 +447,7 @@ def execute_job_search(run_id, resume_path, options):
         )
         runs.check_running(run_id)
         failed_evaluations = len(evaluation_errors)
+        # Every evaluation failed: report an error instead of an empty result.
         if relevant_jobs and not evaluated_recommendations:
             provider_name = options.get(
                 "evaluation_model", configuration.DEFAULT_EVALUATION_PROVIDER
@@ -445,16 +458,19 @@ def execute_job_search(run_id, resume_path, options):
                 else "Check credentials and provider availability."
             )
             raise RuntimeError(f"No {provider_name} evaluations succeeded. {reason}")
+        # Show the final results and save the profile for later searches.
         _publish_results(
             run_id, evaluated_recommendations, append, prior_count,
             failed_evaluations, len(ingestion.workspace), recommendations_xlsx,
         )
         profiles_service.save_completed_search_profile(run_id)
+    # Stopped by the user: end quietly, the run already shows it as cancelled.
     except runs.RunStopped:
         mark("cancelled")
         return
     except Exception as exc:
         mark("failed")
+        # An error caused by stopping is not a real failure.
         if runs.stopped(run_id):
             return
         # Surface worker failures in the polling response instead of losing
@@ -479,6 +495,7 @@ def _drop_ineligible(jobs, options, ingestion):
     seniority = options.get("seniority", "auto")
 
     def eligible(job):
+        """False when a filter drops the job; the first failing filter is logged as the reason."""
         reason = ""
         if any(
             value
@@ -528,6 +545,7 @@ def _finish_without_new_jobs(
         if not scrape_errors:
             profiles_service.save_completed_search_profile(run_id)
         return
+    # A fresh search: empty exports and zeroed counts.
     jobs_csv.write_text("", encoding="utf-8")
     export_jobs_excel([], recommendations_xlsx)
     runs.update_run(
@@ -550,22 +568,21 @@ def _finish_without_new_jobs(
     )
     if not scrape_errors:
         profiles_service.save_completed_search_profile(run_id)
-    return
 
 
 def _write_jobs_csv(jobs_csv, jobs, append):
     """Append collected postings to the export while normalizing duplicate identities."""
     import pandas as pd
 
+    # Find more: read the earlier export so new rows are added to it.
     previous_csv = (
         pd.read_csv(jobs_csv)
         if append and jobs_csv.is_file() and jobs_csv.stat().st_size
         else None
     )
+    # Leave out the long descriptions; when appending, keep the first row of each job.
     with jobs_csv.open("w", encoding="utf-8", newline="") as output_file:
-        import pandas as pd
-
-        frame = pd.DataFrame(jobs).drop(columns=["description"], errors="ignore")
+        frame =pd.DataFrame(jobs).drop(columns=["description"], errors="ignore")
         if previous_csv is not None:
             frame = pd.concat([previous_csv, frame], ignore_index=True)
             keys = [_job_key(row) for row in frame.fillna("").to_dict("records")]
@@ -580,6 +597,8 @@ def _shortlist(
     """Pre-Retrieval -> Retrieval -> Post-Retrieval, as the Playground runs them."""
     from backend.search.matching import metadata_filter, post_retrieval, rerank
 
+    # Pre-Retrieval: the profile text to search with, hard filters taken from the
+    # profile and search options, and a weight for each query.
     profile_text = profile_embedding_text(candidate_profile)
     user = metadata_filter.user_metadata(
         candidate_profile,
@@ -588,6 +607,7 @@ def _shortlist(
         options["posted_days_old"],
     )
     weights = retrieval_query_weights(candidate_profile, options["queries"])
+    # Retrieval: rank every job that passes the filters (hybrid search, no rerank yet).
     ranked = retry_external_call(
         lambda: retrieval.retrieve_relevant_jobs(
             profile_text,
@@ -601,6 +621,8 @@ def _shortlist(
             hydrate=False,
         )
     )
+    # Post-Retrieval: rerank the top pool, adjust for seniority and dismissals,
+    # and cut to the shortlist that goes to evaluation.
     rows, _ = post_retrieval.funnel(
         [
             dict(doc=doc, retrieval_rank=rank, retrieval_score=doc.metadata.get("retrieval_score", 0.0))
@@ -640,6 +662,7 @@ def _shortlist(
             if key in allowed_keys:
                 unique_documents.setdefault(key, doc)
         relevant_jobs = list(unique_documents.values())
+    # Tag each job with the roles this batch searched for, so a retry evaluates against them.
     for doc in relevant_jobs:
         doc.metadata["_evaluation_target_roles"] = options["queries"]
     return relevant_jobs
@@ -694,8 +717,9 @@ def _publish_results(
         key=lambda job: evaluation_service.candidate_fit_category(job)
         != "strong_match"
     )
+    # Save the spreadsheet, then publish the final lists, counts and message.
     export_jobs_excel(recommendations, recommendations_xlsx)
-    strong_matches = sum(1 for job in recommendations if job["is_strong_fit"])
+    strong_matches =sum(1 for job in recommendations if job["is_strong_fit"])
     runs.update_run(
         run_id,
         phase=4,
@@ -768,6 +792,7 @@ async def start_job_search(
             status_code=400,
             detail="Results to evaluate must be between 0 and 10000, or -1 for automatic.",
         )
+    # Only the posting ages the search supports.
     if posted_days_old not in {0, 1, 7, 30}:
         raise HTTPException(
             status_code=400, detail="Posted age must be 0, 1, 7, or 30 days."
@@ -783,11 +808,14 @@ async def start_job_search(
             pass
         return [item.strip() for item in value.split(",") if item.strip()]
 
+    # At least one role is required; no location means anywhere.
     query_values = split_values(queries)
     location_values = split_values(locations) or ["Worldwide"]
     if not query_values:
         raise HTTPException(status_code=400, detail="Add at least one role.")
 
+    # The worker's options. Each search gets its own new vector folder, and the
+    # saved preferences supply the work-type, seniority and exclusion filters.
     options = {
         "queries": query_values,
         "locations": location_values,
@@ -810,10 +838,12 @@ async def start_job_search(
             ]
         }
     )
+    # The run already has results: treat this as Find more so they are kept.
     if run.get("recommendations") or run.get("excluded_recommendations"):
         return await find_more_jobs(
             run_id, FindMoreRequest(preferences=Preferences.model_validate(options))
         )
+    # Mark the run as running, then start the search in a background thread.
     if run.get("status") == "cancelled":
         runs.RUNS[run_id]["status"] = "awaiting_search"
     runs.update_run(
@@ -861,6 +891,8 @@ async def find_more_jobs(
             )
         if not run.get("profile") or not runs.RUN_CONTEXTS.get(run_id):
             raise HTTPException(409, "Generate a profile before finding more jobs.")
+        # A retry reuses the saved preferences; Find more uses the ones just sent.
+        # Blank values are removed, and each list needs at least one value.
         prefs = (
             Preferences.model_validate(
                 run.get("preferences") or run.get("search_inputs") or {}
@@ -874,6 +906,7 @@ async def find_more_jobs(
                 prefs[field] = ["Worldwide"]
             if not prefs[field]:
                 raise HTTPException(422, f"Add at least one {field} value.")
+        # A retry searches only the boards whose names start a saved error message.
         retry_boards = prefs["platforms"]
         if retry_failed:
             errors = run.get("scrape_errors") or []
@@ -899,6 +932,8 @@ async def find_more_jobs(
             retry_boards = [
                 board for board in prefs["platforms"] if unknown or board in identified
             ]
+        # Older failure checkpoints lack their roles: fill in the original search's roles,
+        # so a later retry evaluates them against what was searched then.
         failed_path = runs.RUNS_DIR / run_id / "failed_jobs.json"
         if failed_path.is_file():
             legacy_failures = json.loads(failed_path.read_text())
@@ -910,6 +945,7 @@ async def find_more_jobs(
                     "_evaluation_target_roles", original_roles
                 )
             failed_path.write_text(json.dumps(legacy_failures), encoding="utf-8")
+        # Always an append search, in a new vector folder.
         options = {
             **prefs,
             "remote": prefs["work_type"] == "remote",
@@ -935,9 +971,10 @@ async def find_more_jobs(
             ),
             scrape_errors=[],
         )
+        # Start the worker; if the thread cannot start, undo the reservation.
         runs.ACTIVE_WORKERS.add(run_id)
         runs.persist_run(run_id)
-        worker = runs.threading.Thread(
+        worker =runs.threading.Thread(
             target=runs.run_worker,
             args=(
                 run_id,
@@ -983,6 +1020,7 @@ async def confirm_search_profile(run_id: str, body: ProfileConfirmation):
         if not run.get("profile"):
             raise HTTPException(409, "Extract a profile before confirming it.")
 
+        # Results exist already: only the same profile may search again (as Find more).
         if run.get("recommendations") or run.get("excluded_recommendations"):
             current_profile = ResumeProfile.model_validate(run["profile"]).model_dump()
             if current_profile != body.profile.model_dump():
@@ -993,6 +1031,7 @@ async def confirm_search_profile(run_id: str, body: ProfileConfirmation):
             return await find_more_jobs(
                 run_id, FindMoreRequest(preferences=body.preferences)
             )
+        # First search: save the confirmed profile and its text, then start searching.
         context = profile_to_context(body.profile)
         runs.commit_upload(run_id)
         runs.RUNS[run_id].update(

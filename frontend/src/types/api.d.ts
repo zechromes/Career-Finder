@@ -198,6 +198,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/resumes/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload resume
+         * @description Upload a PDF resume and start reading its candidate profile.
+         *
+         *     Verifies the PDF is a resume/CV before creating a workspace, then waits for profile extraction.
+         *     There is no detached extraction task. Read `GET /api/searches/{run_id}` after
+         *     this response for the extracted profile or recorded extraction error.
+         *
+         *     Job searching starts only after you review and confirm your profile and search
+         *     preferences using `PUT /api/searches/{run_id}/confirm-profile`.
+         */
+        post: operations["upload_resume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/profiles": {
         parameters: {
             query?: never;
@@ -245,33 +272,6 @@ export interface paths {
         get: operations["download_resume"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/resumes/upload": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Upload resume
-         * @description Upload a PDF resume and start reading its candidate profile.
-         *
-         *     Verifies the PDF is a resume/CV before creating a workspace, then waits for profile extraction.
-         *     There is no detached extraction task. Read `GET /api/searches/{run_id}` after
-         *     this response for the extracted profile or recorded extraction error.
-         *
-         *     Job searching starts only after you review and confirm your profile and search
-         *     preferences using `PUT /api/searches/{run_id}/confirm-profile`.
-         */
-        post: operations["upload_resume"];
         delete?: never;
         options?: never;
         head?: never;
@@ -344,6 +344,23 @@ export interface paths {
         put?: never;
         /** Create Cover Letter */
         post: operations["create_cover_letter_api_searches__run_id__cover_letter_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/searches/{run_id}/cover-letter.docx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Cover Letter Docx */
+        get: operations["download_cover_letter_docx_api_searches__run_id__cover_letter_docx_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -878,7 +895,10 @@ export interface components {
         };
         /** Body_upload_benchmark_stage_api_playground_upload_benchmark_post */
         Body_upload_benchmark_stage_api_playground_upload_benchmark_post: {
-            /** Resume */
+            /**
+             * Resume
+             * Format: binary
+             */
             resume: string;
             /** Section Models */
             section_models: string[];
@@ -897,6 +917,7 @@ export interface components {
         Body_upload_resume: {
             /**
              * Resume
+             * Format: binary
              * @description Your resume as a PDF file, up to 5 MB.
              */
             resume: string;
@@ -909,7 +930,10 @@ export interface components {
         };
         /** Body_upload_stage_api_playground_upload_post */
         Body_upload_stage_api_playground_upload_post: {
-            /** Resume */
+            /**
+             * Resume
+             * Format: binary
+             */
             resume: string;
             /** Model */
             model?: string | null;
@@ -2696,6 +2720,44 @@ export interface operations {
             };
         };
     };
+    upload_resume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_resume"];
+            };
+        };
+        responses: {
+            /** @description The workspace ID after extraction finishes. Read its snapshot for the profile or extraction error. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCreated"];
+                };
+            };
+            /** @description Invalid PDF, unreadable text, or document not identified as a resume/CV. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The resume/CV detection service is unavailable or returned an invalid result. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_profiles: {
         parameters: {
             query?: never;
@@ -2843,44 +2905,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
-            };
-        };
-    };
-    upload_resume: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": components["schemas"]["Body_upload_resume"];
-            };
-        };
-        responses: {
-            /** @description The workspace ID after extraction finishes. Read its snapshot for the profile or extraction error. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RunCreated"];
-                };
-            };
-            /** @description Invalid PDF, unreadable text, or document not identified as a resume/CV. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The resume/CV detection service is unavailable or returned an invalid result. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -3040,6 +3064,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CoverLetter"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_cover_letter_docx_api_searches__run_id__cover_letter_docx_get: {
+        parameters: {
+            query: {
+                key: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
                 };
             };
             /** @description Validation Error */

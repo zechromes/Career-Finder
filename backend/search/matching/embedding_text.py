@@ -6,6 +6,7 @@ from html import unescape
 
 # Current roles sort first, then the latest year an entry mentions; 0 when undated.
 def entry_year(entry):
+    """The year to sort a work-history line by: 9999 for current roles, else its latest year."""
     if re.search(r"\b(present|current|now)\b", entry, re.I):
         return 9999
     years = re.findall(r"\b(?:19|20)\d{2}\b", entry)
@@ -14,6 +15,8 @@ def entry_year(entry):
 
 # Build focused candidate text for retrieval without embedding unrelated resume details.
 def profile_embedding_text(profile):
+    """Headline, summary, the 3 most recent roles, skills and domains, one "Label: value"
+    line each; empty fields are left out."""
     data = profile if isinstance(profile, dict) else profile.model_dump()
     history = list(data.get("work_history") or [])
 
@@ -49,7 +52,9 @@ _FOOTER = re.compile(
     r"privacy(?: notice| policy)?|legal(?: notice| disclaimer)?)$",
     re.I,
 )
+# A bullet-point line.
 _BULLET = re.compile(r"^[•*\-–]\s")
+# Headings of the useful sections (duties, requirements, skills…), which are kept.
 _KEEP = re.compile(
     r"^(?:(?:key |main |your )?(?:responsibilities|duties)|(?:job |role )?requirements|"
     r"(?:required |preferred |minimum )?qualifications|(?:technical |required |preferred )?skills|"
@@ -61,6 +66,9 @@ _KEEP = re.compile(
 
 # Remove low-value posting boilerplate before semantic indexing.
 def clean_job_description(description):
+    """The posting's useful lines, with "about us", benefits, legal and how-to-apply
+    sections removed."""
+    # Step 1: HTML to plain lines, remembering which were list items or headings.
     text = str(description or "")
     text = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", "", text, flags=re.I | re.S)
     # \0 marks HTML list items and \1 heading/bold markup; both are removed before keeping.
@@ -70,6 +78,7 @@ def clean_job_description(description):
         r"</?(?:p|div|h[1-6]|li|ul|ol|br|section)\b[^>]*>", "\n", text, flags=re.I
     )
     text = unescape(re.sub(r"<[^>]+>", "", text))
+    # Step 2: walk the lines. A heading decides whether the lines after it are kept.
     kept = []
     skipping = None  # "section" until the next heading, "footer" until a _KEEP heading
     for raw in text.splitlines():
@@ -79,6 +88,7 @@ def clean_job_description(description):
         line = line.replace("\0", "").replace("\1", "").strip()
         if not line:
             continue
+        # Treat the text before a colon as a possible heading ("Requirements: Python").
         heading, separator, remainder = line.partition(":")
         heading = heading.strip(" #*•-–\t?!")
         if _FOOTER.fullmatch(heading):
@@ -117,4 +127,5 @@ def clean_job_description(description):
 
 # Combine posting identity and focused requirements for job embeddings.
 def job_embedding_text(job):
+    """The title plus the cleaned description: the text a job is embedded as."""
     return f"Job title: {job.get('title') or ''}\nResponsibilities and requirements:\n{clean_job_description(job.get('description'))}".strip()

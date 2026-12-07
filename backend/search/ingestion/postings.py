@@ -13,8 +13,10 @@ from backend.search.ingestion import ingestion_log
 
 def _text_value(item: dict, *keys: str, default: str = "") -> str:
     """Read the first useful text value across actor-specific field names."""
+    # Boards return text, lists or nested objects; turn each shape into one string.
     for key in keys:
         value = item.get(key)
+        # A list becomes "a, b, c" (using each object's label/name/text).
         if isinstance(value, list):
             parts = []
             for part in value:
@@ -23,6 +25,7 @@ def _text_value(item: dict, *keys: str, default: str = "") -> str:
                 if part:
                     parts.append(str(part))
             value = ", ".join(parts)
+        # An object becomes its first text-like field.
         elif isinstance(value, dict):
             value = (
                 value.get("label")
@@ -50,6 +53,7 @@ def _description_value(item):
             "job_description_html",
         )
     ]
+    # Longest once HTML tags are ignored, so markup doesn't make a short one look rich.
     return max(values, key=lambda value: len(re.sub(r"<[^>]+>", "", value)), default="")
 
 
@@ -77,6 +81,8 @@ def _parse_posted_at(posted_at: str) -> datetime | None:
     if not posted_at:
         return None
     text = posted_at.strip().lower()
+    # Try, in order: an ISO date ("2026-11-30T10:00Z"), an email-style date
+    # ("Mon, 30 Nov 2026 10:00:00 GMT"), then relative words ("3 days ago").
     try:
         posted = datetime.fromisoformat(text.replace("z", "+00:00"))
     except ValueError:
@@ -100,7 +106,8 @@ def _parse_posted_at(posted_at: str) -> datetime | None:
                     "month": timedelta(days=amount * 30),
                 }[unit]
                 return now - delta
-            return None
+            return None  # Unrecognized format.
+    # Dates without a time zone are taken as UTC; all results are returned in UTC.
     if posted.tzinfo is None:
         posted = posted.replace(tzinfo=timezone.utc)
     return posted.astimezone(timezone.utc)
@@ -119,6 +126,7 @@ def _is_recent(posted_at: str, days_old: int) -> bool:
 
 def _newest_first(jobs: list[dict]) -> list[dict]:
     """Put dated postings first while keeping undated records at the end."""
+    # Undated postings sort as the earliest possible date, so they land last.
     return sorted(
         jobs,
         key=lambda job: _parse_posted_at(job.get("posted_at", ""))
@@ -131,8 +139,9 @@ def _newest_first(jobs: list[dict]) -> list[dict]:
 def _filter_recent_jobs(jobs: list[dict], days_old: int) -> list[dict]:
     """Apply the requested posting-age filter after source normalization."""
     if days_old == 0:
-        return jobs
+        return jobs  # 0 means "any age".
     recent = [job for job in jobs if _is_recent(job.get("posted_at", ""), days_old)]
+    # Record each removed posting in the drop report.
     if ingestion_log.active():
         kept = {id(job) for job in recent}
         for job in jobs:
@@ -152,6 +161,7 @@ def _worldwide(locations: list[str]) -> bool:
 
 
 def _location_matches(job_location: str, requested_locations: list[str]) -> bool:
+    """Kept for older callers; the matching rules live in locations.py."""
     from backend.search.ingestion.locations import location_matches
 
     return location_matches(job_location, requested_locations)
@@ -182,8 +192,11 @@ def _canonical_url(value: str) -> str:
         return ""
     try:
         parts = urlsplit(value)
+        # Not a full URL: just lower-case it and drop a trailing slash.
         if not parts.netloc:
             return value.lower().rstrip("/")
+        # Drop tracking parameters (utm_*, trk*, ref*, source*) and the #fragment;
+        # lower-case the scheme and host, where case never matters.
         query = [
             (key, val)
             for key, val in parse_qsl(parts.query, keep_blank_values=True)
@@ -207,18 +220,22 @@ def _job_key(job: dict) -> str:
     url = _canonical_url(job.get("url", ""))
     if url:
         return f"url:{url}"
+    # No link: fall back to title, company and location.
     fields = (job.get("title", ""), job.get("company", ""), job.get("location", ""))
     return "text:" + "|".join(
         re.sub(r"\s+", " ", str(field)).strip().lower() for field in fields
     )
 
 
+# Legal endings ignored when comparing company names ("Acme Pty Ltd" = "Acme").
 _COMPANY_SUFFIX = re.compile(
     r"\b(pty|ltd|limited|inc|incorporated|llc|plc|corp|corporation|co|group)\b"
 )
 
 
 def _board_identity(row: dict) -> tuple[str, str, str]:
+    """(company, title, city) in a comparable form: lower-case, no punctuation,
+    company without its legal ending, city from the first comma part of the location."""
     normalize = lambda value: " ".join(re.sub(r"[^\w]+", " ", str(value).casefold()).split())
     company = " ".join(_COMPANY_SUFFIX.sub(" ", normalize(row.get("company", ""))).split())
     city = normalize(str(row.get("location", "")).split(",")[0])
@@ -231,6 +248,7 @@ def same_job_on_two_boards(a: dict, b: dict) -> bool:
     Boards format one posting differently, so descriptions rarely match. Two identical
     openings at one employer and city would merge, but only when one comes from each
     board; within a board, distinct links always stay separate."""
+    # Only compare postings known to come from two different boards.
     boards = a.get("source_platform"), b.get("source_platform")
     if not all(boards) or boards[0] == boards[1]:
         return False
@@ -259,6 +277,7 @@ def card_duplicate(job: dict, others: list[dict]) -> dict | None:
 
 def deduplicate_jobs(jobs: list[dict]) -> list[dict]:
     """Keep one copy of each posting returned by overlapping searches."""
+    # Pass 1: the same link (or the same title/company/location when there's no link).
     unique = {}
     for job in jobs:
         key = _job_key(job)
@@ -269,16 +288,18 @@ def deduplicate_jobs(jobs: list[dict]) -> list[dict]:
             existing.get("description", "")
         ):
             unique[key] = job
-    # Cross-board duplicates need matching role/employer/location plus highly
+    # Pass 2: cross-board duplicates need matching role/employer/location plus highly
     # similar descriptions. Do not merge distinct openings on title alone.
     grouped = {}
+    normalize = lambda value: re.sub(r"[^\w]+", " ", str(value).casefold()).strip()
     for job in unique.values():
-        normalize = lambda value: re.sub(r"[^\w]+", " ", str(value).casefold()).strip()
         identity = tuple(
             normalize(job.get(field, "")) for field in ("company", "title", "location")
         )
         description = normalize(job.get("description", ""))
         group = grouped.setdefault(identity, [])
+        # A duplicate: same company/title/location and descriptions at least 95% alike
+        # (only checked when the description has 100+ characters).
         duplicate = next(
             (
                 existing
@@ -295,10 +316,13 @@ def deduplicate_jobs(jobs: list[dict]) -> list[dict]:
             ),
             None,
         )
+        # Keep whichever copy has the longer description.
         if duplicate is None:
             group.append(job)
         elif len(job.get("description", "")) > len(duplicate.get("description", "")):
             group[group.index(duplicate)] = job
+    # Pass 3: the same job on two boards (same_job_on_two_boards), again keeping
+    # the copy with the longer description.
     result = []
     # Only postings with the same company and title can be one job on two boards.
     candidates = defaultdict(list)

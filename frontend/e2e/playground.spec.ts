@@ -66,6 +66,17 @@ test('ingestion stage shows kept and dropped jobs and stays linkable', async ({ 
   // Dropped jobs are grouped by reason, each group opening to job cards.
   await page.getByText('Filtered out: posted too long ago · 1').click()
   await expect(page.getByRole('link', { name: 'Old Analyst Role' })).toBeVisible()
+  // Search and board filter narrow both the kept and the dropped lists.
+  const jobSearch = page.getByRole('searchbox', { name: 'Search jobs' })
+  await jobSearch.fill('old analyst')
+  await expect(page.getByText('No kept jobs match the search.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Old Analyst Role' })).toBeVisible()
+  await jobSearch.fill('example co')
+  await expect(page.getByText('No dropped jobs match the search.')).toBeVisible()
+  await jobSearch.fill('')
+  await page.getByRole('combobox', { name: 'Board' }).selectOption('linkedin')
+  await expect(page.getByRole('link', { name: 'Junior Data Analyst' })).toBeVisible()
+  await page.getByRole('combobox', { name: 'Board' }).selectOption('')
   await expect(page.getByText('Kept for matching')).toBeVisible()
   // linkedin: 3 collected, 1 kept, 2 dropped.
   await expect(page.getByRole('row', { name: 'linkedin 3 1 2' })).toBeVisible()

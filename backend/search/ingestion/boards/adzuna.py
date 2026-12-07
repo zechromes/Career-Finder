@@ -51,10 +51,12 @@ def _country_for_location(location: str, default: str | None = "") -> str | None
     configured fallback (ADZUNA_COUNTRY, else Australia).
     """
     text = location.lower()
+    # 1. A country name as a whole comma part, checked from the end.
     names = {name.casefold(): code for code, name in ADZUNA_COUNTRIES.items()}
     for part in reversed([part.strip() for part in text.split(",")]):
         if part in names:
             return names[part]
+    # 2. A well-known city, state or country name anywhere in the text.
     country_codes = {
         "au": ("australia", "sydney", "melbourne", "brisbane", "perth", "adelaide"),
         "us": (
@@ -75,6 +77,7 @@ def _country_for_location(location: str, default: str | None = "") -> str | None
     for code, terms in country_codes.items():
         if any(term in text for term in terms):
             return code
+    # 3. Nothing recognized.
     if default == "":
         return os.getenv("ADZUNA_COUNTRY", "au").lower()
     return default
@@ -84,6 +87,7 @@ def _adzuna_page(
     query, location, country, page, size, remote, posted_days_old, label=""
 ):
     """One page of Adzuna results; descriptions are Adzuna's snippet, not full text."""
+    # Search terms and options, newest jobs first, at most 50 per page.
     params = {
         "app_id": os.getenv("ADZUNA_APP_ID"),
         "app_key": os.getenv("ADZUNA_APP_KEY"),
@@ -102,6 +106,8 @@ def _adzuna_page(
     request = Request(endpoint, headers={"User-Agent": "CareerTracker/1.0"})
     with urlopen(request, timeout=20) as response:
         payload = json.loads(response.read().decode("utf-8"))
+    # Convert each result to the app's posting fields. `label` is the location shown
+    # when Adzuna gives none.
     label = label or location
     return [
         {
@@ -143,6 +149,7 @@ def _fetch_adzuna_jobs(
             "Set ADZUNA_APP_ID and ADZUNA_APP_KEY to use the Adzuna search provider."
         )
 
+    # "Worldwide" searches every Adzuna country, since Adzuna has no global search.
     worldwide = _worldwide(locations)
     search_locations = list(ADZUNA_COUNTRIES) if worldwide else locations
 
@@ -162,6 +169,8 @@ def _fetch_adzuna_jobs(
             label=ADZUNA_COUNTRIES[location] if worldwide else location,
         )
 
+    # Run every role x location search at once (up to 8 at a time). A failed search is
+    # reported and skipped; the others still count.
     jobs = []
     with ThreadPoolExecutor(
         max_workers=min(8, max(1, len(queries) * len(search_locations)))
@@ -187,6 +196,7 @@ def _fetch_adzuna_jobs(
                     )
                 else:
                     raise
+    # Remove duplicates, jobs outside the requested places, and jobs that are too old.
     jobs = deduplicate_jobs(jobs)
     jobs = _filter_requested_locations(jobs, locations)
     return _newest_first(_filter_recent_jobs(jobs, posted_days_old))

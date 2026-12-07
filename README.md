@@ -90,6 +90,7 @@ limits and the collection budget.
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Dated decisions and rejected proposals |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Open work |
 | [AGENTS.md](AGENTS.md) | Rules for coding agents and contributors |
+| [docs/agent-workflow.md](docs/agent-workflow.md) | Agent roles, tool setup, orchestration and handoffs |
 | [docs/archive/](docs/archive/) | Superseded guides and old handoff notes |
 
 API reference: [frontend/openapi.json](frontend/openapi.json).

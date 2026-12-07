@@ -4,9 +4,12 @@ import re
 
 
 def work_arrangement(job):
+    """"remote", "hybrid", "on-site" or "unknown" for a job, from its fields and wording."""
+    # A value the board gave directly wins.
     structured = str(job.get("work_type", "")).strip().casefold()
     if structured in {"remote", "hybrid", "on-site"}:
         return structured
+    # Otherwise read the location and description.
     text = " ".join(
         str(job.get(field, "")) for field in ("location", "description")
     ).casefold()
@@ -24,6 +27,8 @@ def work_arrangement(job):
             text,
         )
     )
+    # Check in this order: hybrid, then remote (from the wording, then the location),
+    # then on-site; each unless the text says "not …".
     if hybrid and not re.search(r"\b(?:not|no|non)[ -]+(?:a\s+)?hybrid\b", text):
         return "hybrid"
     if not not_remote and re.search(
@@ -42,6 +47,7 @@ def work_arrangement(job):
     return "unknown"
 
 
+# Title words that mark each seniority level.
 LEVEL_PATTERNS = {
     "graduate": r"\b(?:graduate|new grad)\b",
     "entry": r"\b(?:entry[- ]level|entry|intern|internship)\b",
@@ -52,8 +58,10 @@ LEVEL_PATTERNS = {
 
 
 def matches_seniority(title, requested):
+    """Whether a job title fits the requested seniority level."""
     if requested in {"auto", "any"}:
         return True
+    # Levels the title names.
     levels = {
         level
         for level, pattern in LEVEL_PATTERNS.items()
@@ -62,11 +70,13 @@ def matches_seniority(title, requested):
     # Unmarked roles are possible entry/mid candidates, not asserted to have that level.
     if not levels:
         return requested in {"entry", "mid"}
+    # The title names the requested level, and isn't also senior when a lower level was asked.
     return requested in levels and not (requested != "senior" and "senior" in levels)
 
 
 def filter_reason(job, filters):
     """Name the first explicit search filter a posting fails, or return ""."""
+    # An excluded word in the title or company name.
     if any(
         term.strip().casefold()
         in (str(job.get("title", "")) + " " + str(job.get("company", ""))).casefold()
@@ -83,4 +93,5 @@ def filter_reason(job, filters):
 
 
 def matches_search_filters(job, filters):
+    """True when the posting passes every search filter."""
     return not filter_reason(job, filters)

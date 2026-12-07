@@ -8,10 +8,13 @@ from backend.schemas.contracts import DismissalPreference
 
 
 def normalize(value):
+    """Lower-case text with single spaces."""
     return " ".join(str(value or "").casefold().split())
 
 
 def action_key(job):
+    """The id user actions (saved, dismissed…) are stored under: the job link without
+    tracking parameters; else the job id, raw link, or title|company|location."""
     url = job.get("apply_url") or job.get("url") or ""
     try:
         parsed = urlsplit(url)
@@ -40,6 +43,7 @@ def action_key(job):
 
 
 def explicit_level(title):
+    """The one seniority level a title names, or "" when it names none or several."""
     levels = [
         level
         for level, pattern in LEVEL_PATTERNS.items()
@@ -71,6 +75,7 @@ def indexed_level(title):
 
 
 def make_preference(dismissal, job):
+    """A stored dismissal preference: the user's reason plus the job's title, place and level."""
     return DismissalPreference(
         **dismissal.model_dump(),
         title=job.get("title") or "",
@@ -91,18 +96,23 @@ _PAY = re.compile(
 
 
 def stated_pay(text):
+    """(currency, "year"/"hour", top of range) when the text states exactly one clear
+    salary; otherwise None. Each check below skips a match that is ambiguous."""
     values = []
     for match in _PAY.finditer(text):
+        # A range in two different currencies.
         if (
             match["high_currency"]
             and match["high_currency"].upper() != match["currency"].upper()
         ):
             continue
+        # Open-ended: "AUD 90k/year plus", "or more".
         suffix = text[match.end() : match.end() + 32]
         if re.match(
             r"\s*(?:\+|plus\b|and\s+(?:above|up)\b|or\s+more\b|upwards\b)", suffix, re.I
         ):
             continue
+        # Not introduced as pay (could be a budget or revenue figure).
         prefix = text[max(0, match.start() - 60) : match.start()]
         if not re.search(
             r"\b(?:salary|pay|remuneration|compensation|wage|rate)\b", prefix, re.I
@@ -117,6 +127,7 @@ def stated_pay(text):
             continue
 
         def amount(value):
+            """"85,000" -> 85000.0; "85k" -> 85000.0."""
             value = value.replace(",", "").replace(" ", "").lower()
             return float(value.rstrip("k")) * (1000 if value.endswith("k") else 1)
 
@@ -131,6 +142,8 @@ def stated_pay(text):
 
 
 def matches_preference(metadata, preference):
+    """Whether a job is like one the user dismissed, judged only by the reason they gave:
+    same exact title, same exact location, same seniority, or pay below their minimum."""
     reason = preference.reason
     if reason == "role":
         title = normalize(preference.title)
@@ -179,6 +192,7 @@ def dismissal_matcher(feedback):
 
 
 def prioritize_preferences(documents, feedback):
+    """Move jobs like dismissed ones to the end, keeping order otherwise."""
     matched = dismissal_matcher(feedback)
     # Stable partition: no exclusions, repeated dismissals do not compound a penalty.
     return sorted(documents, key=lambda doc: matched(doc.metadata))
@@ -192,6 +206,8 @@ def load_feedback(run_id):
 
     with storage.LOCK, runs.RUNS_LOCK:
         runs.check_running(run_id)
+        # Preferences live on the saved profile when there is one, else on the run.
+        # A deleted profile (404) falls back to the run's copy.
         owner = runs.RUNS[run_id]
         profile_id = owner.get("saved_profile_id")
         if profile_id:

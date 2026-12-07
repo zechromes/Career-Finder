@@ -36,7 +36,9 @@ def resolve_location(location, country="", timeout=15):
     key = ",".join(parts).casefold()
     if not parts:
         return None
+    # Look each place up once per process; later searches reuse the answer.
     if key not in _LOCATIONS:
+        # Search SerpApi's place list by the first part ("Perth" of "Perth, WA").
         try:
             with urlopen(
                 "https://serpapi.com/locations.json?"
@@ -45,7 +47,8 @@ def resolve_location(location, country="", timeout=15):
             ) as response:
                 rows = json.loads(response.read(1024 * 1024)) or []
         except Exception:
-            return None
+            return None  # Lookup failed: search by name instead (see search_page).
+        # Best match: names the most of the other parts, then is in the expected country.
         wanted = [part.casefold() for part in parts[1:]]
         best = max(
             rows,
@@ -66,6 +69,7 @@ def search_page(query, location="", token="", country="", timeout=30):
         raise GoogleJobsError(
             "Google Jobs needs a SerpApi key in Settings (or SERPAPI_API_KEY in .env); other sources can continue."
         )
+    # Build the search request.
     canonical = resolve_location(location, country) if location else None
     params = {"engine": "google_jobs", "q": query, "hl": "en", "api_key": key}
     if canonical:
@@ -76,8 +80,11 @@ def search_page(query, location="", token="", country="", timeout=30):
         params["q"] = " ".join(part for part in (query, location) if part)
         if country:
             params["gl"] = country
+    # The token from the previous page asks for the next one.
     if token:
         params["next_page_token"] = token
+    # Send it (reading at most 5 MB), and turn every failure into a message that is
+    # safe to show: none of them includes the request URL, which holds the API key.
     try:
         with urlopen(
             "https://serpapi.com/search?" + urlencode(params), timeout=timeout
@@ -115,6 +122,8 @@ def search_page(query, location="", token="", country="", timeout=30):
         raise NoResults(f"Google Jobs found no jobs for {searched}.")
     if not token and not data.get("jobs_results"):
         raise NoResults(f"Google Jobs found no jobs for {searched}.")
+    # Convert each result to the app's posting fields; the link is the first
+    # "apply" option, or Google's share link when there is none.
     jobs = []
     for row in data.get("jobs_results") or []:
         options = row.get("apply_options") or []
