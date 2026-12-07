@@ -1,7 +1,7 @@
 """HTTP routes for searches; business logic stays in the injected handlers."""
 
 from fastapi import APIRouter, Form, Request, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from typing import Literal
 from backend import runs_api, configuration
 from backend.evaluation import service as evaluation_service
@@ -39,6 +39,23 @@ def build_router(handlers):
     @router.post("/api/searches/{run_id}/cover-letter", response_model=CoverLetter)
     def create_cover_letter(run_id: str, body: TailoredResumeRequest):
         return runs_api.cover_letter(run_id, body.key)
+
+    # The saved letter as a Word file; 404 until one has been generated for this job.
+    @router.get(
+        "/api/searches/{run_id}/cover-letter.docx",
+        response_class=Response,
+        responses={
+            200: {
+                "content": {
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                        "schema": {"type": "string", "format": "binary"}
+                    }
+                }
+            }
+        },
+    )
+    def download_cover_letter_docx(run_id: str, key: str):
+        return runs_api.cover_letter_docx(run_id, key)
 
     ############################################
     # - Endpoint: POST /api/runs/{run_id}/search

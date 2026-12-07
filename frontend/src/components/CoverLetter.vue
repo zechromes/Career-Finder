@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api, usePipelineStore } from '../stores/pipeline'
 import { jobKey } from '../stores/jobs'
 import LetterSheet from './LetterSheet.vue'
+import { ChevronDownIcon } from '@heroicons/vue/24/outline'
 import type { components } from '../types/api'
 import type { Job } from '../types/domain'
 type Letter = components['schemas']['CoverLetter']
@@ -106,6 +107,29 @@ function printLetter() {
   window.print()
 }
 onBeforeUnmount(() => finishPrint?.())
+const downloadMenu = ref<HTMLDetailsElement | null>(null)
+// The server builds the Word file from the letter it saved with this job. Fetched rather than
+// linked so a failed request shows its error instead of saving the error JSON as the file.
+async function downloadDocx() {
+  downloadMenu.value?.removeAttribute('open')
+  error.value = ''
+  try {
+    const response = await fetch(
+      `/api/searches/${props.runId}/cover-letter.docx?key=${encodeURIComponent(jobKey(props.job))}`,
+    )
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}))
+      throw new Error(data.detail || `Download failed (${response.status}). Please retry.`)
+    }
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(await response.blob())
+    link.download = `${[letter.value?.name, 'Cover Letter'].filter(Boolean).join(' ')}.docx`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  } catch (cause) {
+    error.value = `Word download failed: ${(cause as Error).message}`
+  }
+}
 </script>
 
 <template>
@@ -136,9 +160,35 @@ onBeforeUnmount(() => finishPrint?.())
           {{ busy ? 'Writing…' : letter ? 'Regenerate' : 'Generate cover letter' }}
         </button>
         <template v-if="letter">
-          <button type="button" class="btn-primary" :disabled="busy" @click="printLetter">
-            Download PDF
-          </button>
+          <details
+            ref="downloadMenu"
+            class="relative"
+            @keydown.esc="downloadMenu?.removeAttribute('open')"
+          >
+            <summary
+              class="btn-primary cursor-pointer list-none [&::-webkit-details-marker]:hidden"
+              :class="{ 'pointer-events-none opacity-50': busy }"
+              :aria-disabled="busy"
+              @click="busy && $event.preventDefault()"
+            >
+              Download
+              <ChevronDownIcon class="ml-1 inline h-4 w-4" aria-hidden="true" />
+            </summary>
+            <div
+              class="absolute right-0 z-20 mt-2 w-44 rounded-xl border border-slate-200 bg-white p-1 text-sm shadow-xl dark:border-slate-600 dark:bg-slate-900"
+            >
+              <button
+                type="button"
+                class="download-option"
+                @click="(downloadMenu?.removeAttribute('open'), printLetter())"
+              >
+                PDF
+              </button>
+              <button type="button" class="download-option" @click="downloadDocx">
+                Word (.docx)
+              </button>
+            </div>
+          </details>
           <button type="button" class="btn-secondary" :disabled="busy" @click="copy">
             Copy text
           </button>
@@ -227,6 +277,21 @@ onBeforeUnmount(() => finishPrint?.())
 }
 .letter-print-root {
   display: none;
+}
+.download-option {
+  display: block;
+  width: 100%;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+.download-option:hover,
+.download-option:focus-visible {
+  background: #f1f5f9;
+}
+.dark .download-option:hover,
+.dark .download-option:focus-visible {
+  background: #1e293b;
 }
 @media print {
   html.printing-letter body > :not(.letter-print-root) {

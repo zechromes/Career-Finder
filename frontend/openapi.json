@@ -363,6 +363,44 @@
         }
       }
     },
+    "/api/resumes/upload": {
+      "post": {
+        "tags": [
+          "Resume upload"
+        ],
+        "summary": "Upload resume",
+        "description": "Upload a PDF resume and start reading its candidate profile.\n\nVerifies the PDF is a resume/CV before creating a workspace, then waits for profile extraction.\nThere is no detached extraction task. Read `GET /api/searches/{run_id}` after\nthis response for the extracted profile or recorded extraction error.\n\nJob searching starts only after you review and confirm your profile and search\npreferences using `PUT /api/searches/{run_id}/confirm-profile`.",
+        "operationId": "upload_resume",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_resume"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The workspace ID after extraction finishes. Read its snapshot for the profile or extraction error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCreated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid PDF, unreadable text, or document not identified as a resume/CV."
+          },
+          "503": {
+            "description": "The resume/CV detection service is unavailable or returned an invalid result."
+          }
+        }
+      }
+    },
     "/api/profiles": {
       "get": {
         "tags": [
@@ -553,44 +591,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "/api/resumes/upload": {
-      "post": {
-        "tags": [
-          "Resume upload"
-        ],
-        "summary": "Upload resume",
-        "description": "Upload a PDF resume and start reading its candidate profile.\n\nVerifies the PDF is a resume/CV before creating a workspace, then waits for profile extraction.\nThere is no detached extraction task. Read `GET /api/searches/{run_id}` after\nthis response for the extracted profile or recorded extraction error.\n\nJob searching starts only after you review and confirm your profile and search\npreferences using `PUT /api/searches/{run_id}/confirm-profile`.",
-        "operationId": "upload_resume",
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_upload_resume"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "The workspace ID after extraction finishes. Read its snapshot for the profile or extraction error.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RunCreated"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Invalid PDF, unreadable text, or document not identified as a resume/CV."
-          },
-          "503": {
-            "description": "The resume/CV detection service is unavailable or returned an invalid result."
           }
         }
       }
@@ -812,6 +812,55 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CoverLetter"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/searches/{run_id}/cover-letter.docx": {
+      "get": {
+        "summary": "Download Cover Letter Docx",
+        "operationId": "download_cover_letter_docx_api_searches__run_id__cover_letter_docx_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }

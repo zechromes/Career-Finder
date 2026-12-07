@@ -132,3 +132,49 @@ def generate(profile, job):
         model=evaluation_model_id(PROVIDER),
         generated_at=time.time(),
     ).model_dump()
+
+
+def to_docx(letter):
+    """The saved letter as a Word file, laid out like the preview: Arial 10.5pt on one page."""
+    from datetime import datetime
+    from io import BytesIO
+
+    from docx import Document
+    from docx.shared import Mm, Pt
+
+    document = Document()
+    section = document.sections[0]
+    section.top_margin = section.bottom_margin = Mm(18)
+    section.left_margin = section.right_margin = Mm(20)
+    style = document.styles["Normal"]
+    style.font.name = "Arial"
+    style.font.size = Pt(10.5)
+    style.paragraph_format.space_after = Pt(0)
+
+    def line(text="", bold=False, size=None, before=0):
+        paragraph = document.add_paragraph()
+        paragraph.paragraph_format.space_before = Pt(before)
+        run = paragraph.add_run(text)
+        run.bold = bold
+        if size:
+            run.font.size = Pt(size)
+
+    line(letter.get("name", ""), bold=True, size=20)
+    if letter.get("contact"):
+        line(" | ".join(letter["contact"]))
+    if letter.get("generated_at"):
+        dated = datetime.fromtimestamp(letter["generated_at"])
+        line(f"{dated.day} {dated:%B %Y}", before=18)
+    for index, item in enumerate(letter.get("recipient") or []):
+        line(item, before=12 if index == 0 else 0)
+    if letter.get("subject"):
+        line(letter["subject"], bold=True, before=18)
+    line(letter.get("greeting", ""), before=12)
+    for paragraph in letter.get("paragraphs") or []:
+        line(paragraph, before=9)
+    line(f"{letter.get('sign_off', '')},", before=18)
+    # Room for a handwritten signature above the printed name.
+    line(letter.get("name", ""), bold=True, before=36)
+    buffer = BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
