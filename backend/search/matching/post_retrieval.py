@@ -19,6 +19,7 @@ from backend.search.ingestion.collection import posting_text
 from backend.search.matching.retrieval import posting_key
 from backend.search.matching.skill_years import candidate_skill_years, skill_adjustment, skill_matches, skill_penalty, years_step
 
+# Seniority levels as numbers, so a job's level can be compared with the candidate's.
 LEVEL_RANK = {
     "intern": 0, "entry": 1, "junior": 1, "graduate": 1, "mid": 2,
     "senior": 3, "lead": 4, "staff": 4, "principal": 5,
@@ -27,6 +28,7 @@ LEVEL_RANK = {
 
 def seniority_multiplier(job_level, job_min_years, cand_level, cand_years):
     """min(level, years) multiplier; an unknown side on either rule leaves it at 1.0."""
+    # Level rule: how many levels above the candidate the job sits.
     level = 1.0
     job, cand = LEVEL_RANK.get(str(job_level or "").lower()), LEVEL_RANK.get(str(cand_level or "").lower())
     if job is not None and cand is not None:
@@ -34,6 +36,7 @@ def seniority_multiplier(job_level, job_min_years, cand_level, cand_years):
         # Steep, so a mid/senior/lead role cannot outscore a relevant entry-level match on a
         # cross-encoder drop-off alone.
         level = 1.0 if gap <= 0 else 0.55 if gap == 1 else 0.15 if gap == 2 else 0.10
+    # Years rule: how many years short of the job's minimum the candidate is.
     years = 1.0
     if job_min_years is not None and job_min_years >= 0 and cand_years is not None:
         # One year of stretch: a 1-year candidate fits a 2-year minimum.
@@ -43,6 +46,7 @@ def seniority_multiplier(job_level, job_min_years, cand_level, cand_years):
 
 
 def _sigmoid(logit):
+    """Squash any score into 0-1."""
     # tanh form: no overflow for large negative logits.
     return 0.5 * (1 + math.tanh(logit / 2))
 
@@ -66,6 +70,8 @@ def funnel(candidates, profile_text, cand_level, cand_years,
         if key in seen:
             continue
         seen.add(key)
+        # Work out each job's multipliers once: level, overall years, and (depending on
+        # years_rule) per-skill years as a penalty or as a score adjustment.
         meta = item["doc"].metadata
         matches = skill_matches(json.loads(meta.get("skill_years") or "{}"), have)
         level = seniority_multiplier(meta.get("seniority_level"), None, cand_level, cand_years)

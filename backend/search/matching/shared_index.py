@@ -15,16 +15,21 @@ from backend.models import EMBEDDING_MODEL
 from backend.paths import JOB_INDEX_DIR
 from backend.search.matching.ranking import BM25Index
 
+# One lock for the shared index and the in-memory cache below.
 _LOCK = threading.RLock()
+# Recently loaded search scopes (documents + keyword index), oldest first, up to
+# 32 scopes and 20,000 documents in total.
 _CORPORA = OrderedDict()
 _MAX_CACHED_DOCUMENTS = 20000
 
 
 def index_directory():
+    """Where the shared job index lives (JOB_INDEX_DIR, or the default)."""
     return Path(os.getenv("JOB_INDEX_DIR") or JOB_INDEX_DIR)
 
 
 def _batches(values, size=500):
+    """`values` in chunks of `size`, to keep each database call small."""
     for start in range(0, len(values), size):
         yield values[start : start + size]
 
@@ -41,6 +46,8 @@ def publish(documents, scope_dir, embeddings, should_cancel=None):
         return None
     directory = index_directory()
     now = time.time()
+    # Give each document two ids: posting_id (which job) and version_id (this exact
+    # text and metadata). A changed posting gets a new version; an unchanged one is reused.
     versions = {}
     for original in documents:
         doc = copy.deepcopy(original)
@@ -59,6 +66,7 @@ def publish(documents, scope_dir, embeddings, should_cancel=None):
         )
         versions[version_id] = doc
     with _LOCK:
+        # Open the shared index; ef_search 500 makes vector search more thorough.
         store = Chroma(
             persist_directory=str(directory),
             embedding_function=embeddings,
@@ -73,6 +81,7 @@ def publish(documents, scope_dir, embeddings, should_cancel=None):
         )["ids"]
         for batch in _batches(expired):
             store.delete(ids=batch)
+        # Drop cached scopes that used any deleted version.
         if expired:
             removed = set(expired)
             for cache_key in list(_CORPORA):
@@ -80,6 +89,7 @@ def publish(documents, scope_dir, embeddings, should_cancel=None):
                     cache_key[1]
                 ):
                     del _CORPORA[cache_key]
+        # Embed and add only new versions; for known ones just refresh last_seen_at.
         for ids in _batches(list(versions)):
             if cancelled():
                 return store
@@ -94,6 +104,8 @@ def publish(documents, scope_dir, embeddings, should_cancel=None):
                 )
         if cancelled():
             return store
+        # Write this search's scope file: the list of version ids it may search.
+        # Written to a temporary file and swapped in, so it is never half-written.
         scope = Path(scope_dir)
         scope.mkdir(parents=True, exist_ok=True)
         temporary = scope / f".{uuid.uuid4().hex}.tmp"
@@ -115,6 +127,7 @@ def publish(documents, scope_dir, embeddings, should_cancel=None):
 
 
 def read_scope(persist_dir):
+    """A search's scope file, checked for the expected shape; None when it has none."""
     path = Path(persist_dir) / "job_scope.json"
     if not path.exists():
         return None
@@ -141,9 +154,11 @@ def corpus(store, scope=None, where=None):
         else None
     )
     with _LOCK:
+        # Cached: mark as recently used and return it.
         if key is not None and key in _CORPORA:
             _CORPORA.move_to_end(key)
             return _CORPORA[key]
+        # Scoped: load exactly the scope's versions; all must still exist.
         if scope:
             records = {}
             for batch in _batches(scope["ids"]):
@@ -161,12 +176,14 @@ def corpus(store, scope=None, where=None):
                     "Some indexed postings have expired. Start a new search to refresh them."
                 )
             ids = scope["ids"]
+            # Apply the metadata filter too, keeping the scope's order.
             if where:
                 kept = set()
                 for batch in _batches(ids):
                     kept.update(store.get(ids=batch, where=where, include=[])["ids"])
                 ids = [key for key in ids if key in kept]
             rows = [records[key] for key in ids]
+        # Unscoped: everything in the store that passes the filter.
         else:
             data = store.get(where=where, include=["documents", "metadatas"])
             ids = data["ids"]
@@ -175,6 +192,8 @@ def corpus(store, scope=None, where=None):
             Document(page_content=text or "", metadata=meta or {})
             for text, meta in rows
         ]
+        # Build the keyword (BM25) index, then cache the result, dropping the oldest
+        # scopes once over 32 scopes or 20,000 documents.
         lexical = BM25Index([doc.page_content for doc in docs])
         result = ids, docs, lexical
         if key is not None and len(docs) <= _MAX_CACHED_DOCUMENTS:

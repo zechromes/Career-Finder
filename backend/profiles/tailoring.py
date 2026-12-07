@@ -14,6 +14,7 @@ from backend.paths import PROJECT_ROOT
 from backend.schemas.tailored_resume import TailoredResume, TailoredResumeDraft
 
 PROVIDER = "claude"
+# Character and row caps that keep one prompt a predictable size and cost.
 MAX_POSTING = 12000
 MAX_RESUME = 20000
 MAX_REQUIREMENTS = 40
@@ -42,6 +43,7 @@ def _requirements(job):
 
 
 def _resume_text(profile):
+    """The resume's original text; older profiles without it are rebuilt from their fields."""
     if (profile.get("source_text") or "").strip():
         return profile["source_text"]
     from backend.cli import profile_to_context
@@ -59,13 +61,16 @@ def early_career(profile):
 
 
 def _words(text):
+    """Lower-case words, keeping characters like "+" and "#" so "C++" and "C#" survive."""
     return set(re.findall(r"[a-z0-9+#.]+", text.lower()))
 
 
 def unverified(draft, source):
     """Skills and lines whose words or figures do not appear in the original resume."""
     words = _words(source)
+    # A skill is flagged when any of its words is missing from the resume.
     flagged = [skill for skill in draft.skills if not _words(skill) <= words]
+    # A summary or bullet line is flagged when any number in it is missing from the resume.
     lines = [draft.summary, *(b for s in draft.sections for e in s.entries for b in e.bullets)]
     for line in lines:
         figures = re.findall(r"\d[\d,.]*", line)
@@ -113,11 +118,13 @@ _PERSONAL = re.compile(
 
 
 def _section_title(title):
+    """The guide's heading for `title`, matched loosely ("Work-History:" finds "work history")."""
     key = re.sub(r"[^a-z ]", "", title.casefold().replace("&", "and").replace("-", "")).strip()
     return SECTION_TITLES.get(key, title)
 
 
 def _clean(text):
+    """Text without markdown or bullet symbols, on one line with single spaces."""
     return re.sub(r"\s+", " ", _MARKUP.sub("", str(text or ""))).strip()
 
 
@@ -136,12 +143,14 @@ def _rank(title, early):
 
 def tidy(draft, early=False):
     """Apply the guide's headings, order and contact rules; strip stray markup and empty items."""
+    # Drop empty and repeated skills ("Python" and "python" count once), keeping the order.
     skills = {}
     for skill in map(_clean, draft.skills):
         if skill:
             skills.setdefault(skill.casefold(), skill)
     sections = []
     for section in draft.sections:
+        # Clean every entry; drop entries left with neither a heading nor bullets.
         entries = []
         for entry in section.entries:
             bullets = [_clean(bullet).rstrip(".") for bullet in entry.bullets]
@@ -156,6 +165,7 @@ def tidy(draft, early=False):
             )
             if entry.heading or entry.bullets:
                 entries.append(entry)
+        # Keep non-empty sections under the guide's heading, merging same-named ones.
         if entries:
             title = _section_title(_clean(section.title))
             same = next((item for item in sections if item.title == title), None)
@@ -165,6 +175,8 @@ def tidy(draft, early=False):
                 sections.append(section.model_copy(update=dict(title=title, entries=entries)))
     # Stable: sections of equal rank keep the model's relevance order.
     sections.sort(key=lambda item: _rank(item.title, early))
+    # Clean the header fields: "Resume"/"CV" removed from the name, and contact lines
+    # with personal details (age, date of birth, …) left out.
     return draft.model_copy(
         update=dict(
             name=re.sub(r"\b(resume|curriculum vitae|cv)\b", "", _clean(draft.name), flags=re.I).strip(" -|,"),
@@ -179,11 +191,13 @@ def tidy(draft, early=False):
 
 
 def generate(profile, job):
+    """Write a tailored resume for `job` with Claude, then clean it and flag unverified lines."""
     from backend.models import evaluation_llm, evaluation_model_id
     from backend.evaluation.structured_output import required_output_schema
 
     source = _resume_text(profile)[:MAX_RESUME]
     early = early_career(profile)
+    # Fill the prompt with the job, its assessed requirements and the resume.
     prompt = user_prompt(
         dict(
             TITLE=job.get("title", ""),
@@ -194,12 +208,14 @@ def generate(profile, job):
             CAREER_STAGE="this candidate is early-career" if early else "this candidate is not early-career",
         )
     )
+    # One model call that must return the TailoredResumeDraft fields.
     raw = (
         evaluation_llm(PROVIDER)
         .with_structured_output(required_output_schema(TailoredResumeDraft), method="json_schema")
         .invoke([("system", system_prompt()), ("human", prompt)])
     )
     draft = tidy(TailoredResumeDraft.model_validate(raw), early)
+    # Add what to check before sending, plus which model wrote it and when.
     return TailoredResume(
         **draft.model_dump(),
         unverified=unverified(draft, source),

@@ -47,6 +47,7 @@ DEFAULT_RETRIEVAL_WEIGHTS = {
 
 def retrieval_weights():
     """Defaults, then RETRIEVAL_WEIGHTS."""
+    # Read the override; it must be a JSON object using only known keys.
     raw = os.getenv("RETRIEVAL_WEIGHTS", "").strip()
     try:
         override = json.loads(raw) if raw else {}
@@ -57,6 +58,7 @@ def retrieval_weights():
     unknown = override.keys() - DEFAULT_RETRIEVAL_WEIGHTS.keys()
     if unknown:
         raise ValueError(f"Unknown RETRIEVAL_WEIGHTS keys: {', '.join(sorted(unknown))}")
+    # Nested settings merge (override one recency value, keep the rest); others replace.
     return {
         key: (
             {**value, **override[key]}
@@ -83,6 +85,7 @@ LEVEL_WORDS = (
     "basics", "basic", "fundamentals", "fundamental", "beginner", "intermediate",
     "advanced", "familiarity", "exposure", "proficient", "knowledge",
 )
+# Filler words ignored when comparing skill names.
 _STOP_WORDS = {"and", "of", "with", "for", "the", "in", "a", "an", "to", "using"}
 
 
@@ -114,6 +117,7 @@ def _stems(text_tokens, aliases=False):
     return found
 
 
+# Words that never identify a skill on their own.
 _IGNORED = {_stem(word) for word in (*LEVEL_WORDS, "integration")} | _STOP_WORDS
 
 
@@ -121,6 +125,8 @@ _IGNORED = {_stem(word) for word in (*LEVEL_WORDS, "integration")} | _STOP_WORDS
 def skill_names(skill):
     """Each word set that names the skill, from "Git/GitHub", "Flutter (Dart)" or
     "Claude, GPT and Gemini integration"; an entry naming any one of them shows the skill."""
+    # Split into names: the text outside brackets, each bracketed part, list items,
+    # and each side of an "a/b" pair.
     inner = re.findall(r"\(([^)]*)\)", skill)
     names = []
     for chunk in [re.sub(r"\([^)]*\)", " ", skill), *inner]:
@@ -134,6 +140,7 @@ def skill_names(skill):
                 for side in pair.split("/")
                 if len(side) > 1
             ]
+    # Each name as a set of stemmed words, without filler or level words.
     words = [_stems(tokens(name)) for name in names]
     keys = [frozenset(name - _IGNORED) for name in words]
     # "(basics)" alone names nothing; only a skill made of such words keeps them.
@@ -163,6 +170,7 @@ def _evidence_votes(
     Without experience, entries only weight the skill queries and are never searched.
     With hyde, generated job ads take the role vote; the titles return if generation fails.
     """
+    # --- Gather the inputs: settings, target roles, role words, resume entries. ---
     data = profile if isinstance(profile, dict) else profile.model_dump()
     config = retrieval_weights()
     this_year = date.today().year
@@ -178,6 +186,7 @@ def _evidence_votes(
         for word in tokens(seniority.sub(" ", role.casefold()))
         if len(word) > 1
     }
+    # Every resume entry (jobs, sections, projects, education), once each.
     entries = list(
         dict.fromkeys(
             str(entry).strip()
@@ -194,6 +203,7 @@ def _evidence_votes(
             if str(entry).strip()
         )
     )
+    # Extracted details per entry (type, dates, skills), looked up by the entry's text.
     found = {
         str(item.get("entry") or "").strip(): item
         for item in data.get("entry_evidence") or []
@@ -220,13 +230,18 @@ def _evidence_votes(
         if sum(word in entry_tokens[entry] for entry in entries) <= max(2, len(entries) / 2)
     }
 
+    # --- Helpers for scoring skills by how well the resume backs them up. ---
+
     def clean(values):
+        """Non-empty trimmed strings, without repeats, in order."""
         return list(dict.fromkeys(str(value).strip() for value in values if str(value).strip()))
 
     def proven(skill):
+        """The entries that show this skill being used."""
         return [entry for entry in entries if _mentions(skill, entry_tokens[entry])]
 
     def strength(entry):
+        """How much an entry counts: its recency factor x its type factor (job, project…)."""
         item = found.get(entry) or {}
         types = config["entry_types"]
         return _recency_factor(
@@ -234,21 +249,26 @@ def _evidence_votes(
         ) * types.get(item.get("type") or "untyped", types["untyped"])
 
     def wanted(skill):
+        """Whether a target role names this skill ("Python Developer" wants Python)."""
         return any(_mentions(skill, words) for words in role_tokens)
 
     def score(skill):
+        """A base score for being listed, plus each using entry's strength, boosted when
+        a target role names the skill."""
         shown_in = proven(skill)
         listed = config["listed_skill"] if shown_in or with_experience else config["listed_only"]
         return (listed + sum(strength(entry) for entry in shown_in)) * (
             config["role_skill_boost"] if wanted(skill) else 1.0
         )
 
+    # --- Skill queries: score every skill, then turn skill groups into query texts. ---
     skills = clean(data.get("tech_skills") or [])
     shown = {}
     if not with_experience:
         # Entry text is not searched, so skills only an entry shows join the skill queries.
         # "Express" in an entry is the listed "ExpressJS", so it is not added twice.
         def loose(skill):
+            """The skill's names, ignoring a ".js" ending."""
             return {frozenset(word.removesuffix(".js") for word in key) for key in skill_names(skill)}
 
         listed = {key for skill in skills for key in loose(skill)}
@@ -267,6 +287,8 @@ def _evidence_votes(
         else set(skills)
     )
 
+    # The resume's skill groups as (name, skills, written query); each skill joins
+    # only the first group that lists it.
     by_key = {skill.lower(): skill for skill in skills}
     groups, grouped = [], set()
     for group in data.get("skill_groups") or []:
@@ -333,7 +355,10 @@ def _evidence_votes(
         if named and line not in skill_queries:
             skill_queries[line] = sum(evidence[skill] for skill in named) / len(named)
 
+    # --- Experience queries: the strongest, most relevant resume entries. ---
+
     def relevance(entry):
+        """How on-topic an entry is: listed skills and role words it mentions, 0.25-1."""
         words = set(entry_tokens[entry])
         hits = sum(_mentions(skill, entry_tokens[entry]) for skill in skills)
         limits = config["relevance"]
@@ -363,6 +388,7 @@ def _evidence_votes(
     soft_query = {f"Soft skills: {', '.join(soft)}": 1.0} if soft else {}
 
     def experience_text(entry):
+        """The query text for an entry: its summary plus skills used, else the entry itself."""
         item = found.get(entry) or {}
         summary = str(item.get("summary") or "").strip()
         used = ", ".join(clean(item.get("hard_skills") or []))
@@ -370,6 +396,7 @@ def _evidence_votes(
             return entry
         return f"{summary} Using {used}." if used else summary
 
+    # --- Role queries: the role titles, or generated job ads (HyDE) when asked for. ---
     role_queries = {role: 1.0 for role in roles}
     ad_queries = {}
     if hyde and config["votes"]["roles"]:
@@ -389,6 +416,7 @@ def _evidence_votes(
     if ad_queries:
         role_queries, ad_queries = ad_queries, {}
 
+    # --- Combine: each family shares out its vote across its queries by their scores. ---
     votes = defaultdict(float)
     for name, scored, vote in (
         ("roles", role_queries, config["votes"]["roles"]),
@@ -409,6 +437,7 @@ def _evidence_votes(
         total = sum(scored.values())
         for query, weight in scored.items():
             votes[query] += vote * weight / total
+    # Nothing to search with: fall back to the whole focused profile text.
     if not votes:
         focused = profile_embedding_text(data)
         if focused:
@@ -419,6 +448,8 @@ def _evidence_votes(
 
 
 def _legacy_queries(profile, target_roles=()):
+    """The older query set, kept for comparison: roles, all skills as one line, recent
+    work, and other evidence."""
     data = profile if isinstance(profile, dict) else profile.model_dump()
     focused = profile_embedding_text(data)
     queries = [str(role).strip() for role in target_roles if str(role).strip()]
@@ -445,6 +476,8 @@ def _legacy_queries(profile, target_roles=()):
 
 
 def _legacy_weights(profile, target_roles=()):
+    """Weights for the legacy queries: roles, skills and background share equally,
+    then each group splits its share evenly."""
     data = profile if isinstance(profile, dict) else profile.model_dump()
     roles = list(
         dict.fromkeys(str(role).strip() for role in target_roles if str(role).strip())
@@ -474,6 +507,7 @@ DEFAULT_QUERY_BUILDER = "architect"
 # pre-evidence queries for side-by-side comparison; hyde is evidence with generated job ads
 # for roles. A typo must not silently run another builder.
 def _builder(builder):
+    """The query builder to use: the argument, else QUERY_BUILDER, else the default."""
     name = (builder or os.getenv("QUERY_BUILDER", DEFAULT_QUERY_BUILDER)).strip().lower()
     if name not in QUERY_BUILDERS:
         raise ValueError(f"QUERY_BUILDER must be one of: {', '.join(QUERY_BUILDERS)}")
@@ -517,6 +551,8 @@ class BM25Index:
     """Reusable lexical statistics and inverted postings, preserving the BM25 formula."""
 
     def __init__(self, texts):
+        # Per document: word counts and length. Per word: which documents contain it,
+        # and how often (so ranking only visits documents that share a query word).
         documents = [Counter(tokens(text)) for text in texts]
         self.lengths = [sum(doc.values()) for doc in documents]
         self.average = sum(self.lengths) / max(1, len(self.lengths)) or 1
@@ -527,6 +563,11 @@ class BM25Index:
                 self.postings[term].append((index, count))
 
     def rank(self, query, limit):
+        """Indexes of the best-matching documents for `query`, best first, up to `limit`.
+
+        BM25: rare words count more than common ones, repeated words count with
+        diminishing returns, and long documents are not favoured for length alone.
+        """
         scores = defaultdict(float)
         # Preserve the original term accumulation order and index tie-break.
         for term in set(tokens(query)):
@@ -567,5 +608,6 @@ def fusion_scores(rankings, constant=60, weights=None):
 
 
 def reciprocal_rank_fusion(rankings, limit, constant=60, weights=None):
+    """Keys ordered by their fused score, best first, up to `limit` (ties by key)."""
     scores = fusion_scores(rankings, constant, weights)
     return sorted(scores, key=lambda key: (-scores[key], str(key)))[:limit]

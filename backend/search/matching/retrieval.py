@@ -56,6 +56,8 @@ def retrieve_relevant_jobs(
     with_scores: put each job's fused RRF score in metadata["retrieval_score"] (0 if unranked).
     hydrate: False keeps the focused text as page_content, for a later reranker."""
     from langchain_chroma import Chroma
+    # Open the vector store: the shared index when this search has a scope file,
+    # else the search's own index. The filter limits it to the scope and `where`.
     embeddings = models.embeddings()
     scope = read_scope(persist_dir)
     settings = {}
@@ -91,6 +93,7 @@ def retrieve_relevant_jobs(
         # Counted before deduplication, so a pool just over the limit may hold fewer unique jobs.
         top_k = 0 if collection_count <= AUTO_ALL_UP_TO else AUTO_LARGE_POOL_TOP_K
 
+    # Decide whether to move above-level postings down later.
     if description_years is None:
         from backend.search.matching.ranking import retrieval_weights
 
@@ -104,11 +107,14 @@ def retrieve_relevant_jobs(
     prioritize_level = candidate_profile is not None and (
         early_career or (description_years and years is not None)
     )
+    # How many to fetch per query: everything when later steps may remove or reorder
+    # jobs, otherwise 3x the shortlist (at least 50).
     search_k = (
         collection_count
         if top_k == 0 or locations or prioritize_level
         else min(collection_count, max(top_k * 3, 50))
     )
+    # The texts to search with (default: the resume summary), without repeats or blanks.
     query_texts = list(
         dict.fromkeys(q for q in (queries or [resume_context]) if q.strip())
     )
@@ -150,15 +156,18 @@ def retrieve_relevant_jobs(
                 continue
             rankings.append(lexical.rank(query, search_k))
             weights += [weight / 2, weight / 2]
+        # Merge all rankings into one order (RRF) and keep each job's fused score.
         fusion_weights = weights if query_weights is not None else None
         ranked = reciprocal_rank_fusion(rankings, len(ids), weights=fusion_weights)
         fused = fusion_scores(rankings, weights=fusion_weights)
         score_of = {id(documents[index]): score for index, score in fused.items()}
 
+        # "Everything" asked for: add unranked jobs at the end.
         if top_k == 0:
             ranked_set = set(ranked)
             ranked.extend(index for index in range(len(ids)) if index not in ranked_set)
         relevant_docs = [documents[index] for index in ranked]
+    # No queries given: a plain vector search with the resume summary.
     else:
         relevant_docs = vector_store.similarity_search(
             resume_context, k=search_k, **search_filter
@@ -174,6 +183,7 @@ def retrieve_relevant_jobs(
             seen.add(key)
             unique_docs.append(document)
     relevant_docs = unique_docs
+    # Keep only jobs in a requested location.
     if locations:
         filtered_docs = [
             document
@@ -190,6 +200,7 @@ def retrieve_relevant_jobs(
         except Exception as exc:
             # shortcut: only logged, not shown in the run; surface it if it fails often.
             print(f"Cross-encoder rerank skipped; keeping the hybrid order: {exc}")
+    # Jobs like ones the user dismissed move to the end.
     if dismissal_feedback:
         from backend.search.matching.preferences import prioritize_preferences
 
@@ -197,6 +208,7 @@ def retrieve_relevant_jobs(
     if prioritize_level:
 
         def above_level(doc):
+            """True when the posting is above the candidate's level (sorts it later)."""
             return posting_exceeds_candidate_level(
                 doc.metadata.get("title", ""),
                 doc.metadata.get("original_content")
@@ -224,6 +236,7 @@ def retrieve_relevant_jobs(
     # Retrieval uses focused vectors; evaluation receives the unabridged posting.
     from backend.search.ingestion.collection import posting_text
 
+    # Copy before editing, since the documents may belong to the shared cache.
     scores = [score_of.get(id(document), 0.0) for document in relevant_docs]
     relevant_docs = copy.deepcopy(relevant_docs)
     for document, score in zip(relevant_docs, scores):

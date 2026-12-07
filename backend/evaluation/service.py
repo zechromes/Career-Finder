@@ -85,7 +85,7 @@ def retry_failed_evaluations(run_id):
             with runs.RUNS_LOCK:
                 runs.check_running(run_id)
                 successes.append(result)
-                merged = upsert_assessment(run_id, result)
+                upsert_assessment(run_id, result)
                 completed = {
                     (item.get("apply_url"), provider)
                     for item in successes

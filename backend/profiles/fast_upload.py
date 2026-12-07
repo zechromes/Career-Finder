@@ -31,6 +31,8 @@ KINDS = [
         "references", "honours", "honors", "extracurricular", "training", "licenses",
     }),
 ]
+# Words that may sit next to a section word in a heading ("Key Skills", "Work History")
+# without making the line something other than a heading.
 FILLER = {
     "and", "of", "my", "key", "core", "relevant", "professional", "technical", "other",
     "additional", "selected", "personal", "academic", "work", "career", "&", "history",
@@ -42,18 +44,23 @@ def _singular(phrase):
     return " ".join(w[:-1] if w.endswith("s") and len(w) > 4 else w for w in phrase.split())
 
 
+# KINDS with every name made singular, to match headings made singular the same way.
 _KINDS = [(kind, {_singular(name) for name in names}) for kind, names in KINDS]
 
 
 def heading_kind(line):
     """The section kind if `line` looks like a heading, else None."""
     text = line.strip().rstrip(":").strip()
+    # Headings are short, don't end like a sentence, and hold no digits, emails or "|"
+    # (those mark dates, contact lines and job lines).
     if not text or len(text) > 40 or text.endswith(".") or re.search(r"\d|@|\|", text):
         return None
+    # Compare by lower-case, singular words only.
     words = _singular(" ".join(re.findall(r"[a-z&]+", text.lower()))).split()
     if not words or len(words) > 5:
         return None
     phrase = " ".join(words)
+    # A heading is an exact section name, or section words plus filler words only.
     for kind, names in _KINDS:
         if phrase in names or (
             any(word in names for word in words)
@@ -67,6 +74,7 @@ def heading_kind(line):
 def split_sections(text):
     """[(heading, kind, body)] in resume order; text before the first heading is skipped."""
     sections, current = [], None
+    # Each heading starts a new section; the lines after it are that section's body.
     for line in text.splitlines():
         kind = heading_kind(line)
         if kind:
@@ -79,6 +87,7 @@ def split_sections(text):
 
 @stage("resume.fast.section")
 def read_section(model, heading, body):
+    """One model call that reads the entries (jobs, degrees, certificates…) of one section."""
     return extraction.structured_output(
         model,
         StructuredSection,
@@ -92,6 +101,7 @@ def read_section(model, heading, body):
 
 @stage("resume.fast.judgment")
 def judge(model, text):
+    """One model call over the whole resume for the fields no single section can answer."""
     return extraction.structured_output(
         model,
         StructuredJudgment,
@@ -107,6 +117,8 @@ def judge(model, text):
 def extract(text, model=None):
     """(profile, structured JSON, how it was read), like structured_upload.extract."""
     model = model or upload.upload_model_id()
+    # Find the sections; only non-empty ones that hold entries need their own call.
+    # Skills and summary are covered by the whole-resume call.
     sections = split_sections(text)
     readable = [s for s in sections if s[1] in {"experience", "education", "other"} and s[2]]
 
@@ -114,6 +126,7 @@ def extract(text, model=None):
         # shortcut: unusual layouts use the structured call; add layout-aware splitting if common.
         profile, structured, _ = structured_upload.extract(text, model)
         return profile, structured, f"structured pipeline ({model}): sections not found"
+    # One thread per section, plus the resume check and the whole-resume call.
     pool = ThreadPoolExecutor(max_workers=len(readable) + 2)
     try:
         # Start the check that the document is a resume at all.
@@ -133,6 +146,7 @@ def extract(text, model=None):
     except upload.ResumeVerificationError:
         raise
     except ValueError as exc:
+        # A plain ValueError is a "not a resume" message for the user: pass it on.
         # A schema ValidationError is a ValueError too, but quotes resume content.
         if not isinstance(exc, ValidationError):
             raise
@@ -141,6 +155,7 @@ def extract(text, model=None):
             "We could not verify and extract this resume/CV. Please try again."
         ) from None
     except Exception as exc:
+        # Any other provider failure: log the cause, show the user a general retry message.
         upload.log_failure("Fast resume intake", exc)
         raise upload.ResumeVerificationError(
             "We could not verify and extract this resume/CV. Please try again."
@@ -150,6 +165,8 @@ def extract(text, model=None):
         pool.shutdown(wait=False, cancel_futures=True)
 
 
+    # Join the whole-resume fields and every section's entries into one StructuredResume,
+    # the same shape the single structured call returns.
     result = StructuredResume(
         candidate_id=judgment.candidate_id,
         name=judgment.name,

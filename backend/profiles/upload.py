@@ -4,7 +4,6 @@ from backend.observability import stage, mark
 import io
 import time
 import uuid
-from pathlib import Path
 from fastapi import File, Form, HTTPException, UploadFile
 from starlette.concurrency import run_in_threadpool
 from backend.models import PROFILE_MODELS, resume_check_llm, upload_model_id  # noqa: F401 upload_model_id: compatibility export.
@@ -35,6 +34,7 @@ def log_failure(step, exc):
 @stage("resume.validate")
 def validate_resume_document(text: str) -> None:
     """Reject unrelated documents without extracting a candidate profile."""
+    # Ask a model to label the document: resume, not_resume or uncertain.
     try:
         llm = resume_check_llm()
         result = llm.with_structured_output(ResumeDocumentCheck).invoke(
@@ -57,9 +57,11 @@ def validate_resume_document(text: str) -> None:
         )
         result = ResumeDocumentCheck.model_validate(result)
     except Exception:
+        # The check itself failed (network, provider); this is not the user's file's fault.
         raise ResumeVerificationError(
             "We could not verify whether this file is a resume/CV. Please try again."
         ) from None
+    # The check worked but the file isn't a usable resume: tell the user why.
     if result.document_type == "not_resume":
         raise ValueError(
             "This file does not appear to be a resume/CV. Please upload your resume or CV as a PDF."
@@ -75,19 +77,19 @@ def execute_profile(
     run_id, resume_path, model, resume_text=None, extracted_profile=None
 ):
     """Complete step 1: parse the resume and generate the profile."""
-    run_dir = runs.RUNS_DIR / run_id
-    db_dir = run_dir / "vector_db"
-
     try:
         runs.update_run(
             run_id, phase=1, phase_label="Reading and profiling your resume"
         )
+        # Use the text the upload already read; only re-read the PDF when none was given.
         if resume_text is None:
             resume_text = extraction.extract_text_from_resume(str(resume_path))
         if not resume_text:
             raise ValueError("No text could be extracted from the uploaded PDF.")
 
+        # Stop early if the user cancelled; checked again between each step below.
         runs.check_running(run_id)
+        # Turn the extracted profile into the plain-text summary later steps search with.
         profile = extracted_profile
         resume_context = profile_to_context(profile)
         runs.check_running(run_id)
@@ -102,6 +104,7 @@ def execute_profile(
         with runs.RUNS_LOCK:
             runs.check_running(run_id)
             runs.write_context(run_id, resume_context)
+        # Show the profile and wait for the user to review it before searching.
         runs.update_run(
             run_id,
             phase=1,
@@ -110,9 +113,11 @@ def execute_profile(
             status="awaiting_search",
         )
     except runs.RunStopped:
+        # Cancelled by the user: nothing to report.
         mark("cancelled")
         return
     except Exception as exc:
+        # Any other failure is shown on the run, unless it was stopped meanwhile.
         mark("failed")
         if not runs.stopped(run_id):
             runs.update_run(
@@ -125,6 +130,8 @@ def execute_profile(
 
 async def read_resume(upload: UploadFile) -> bytes:
     """Read and validate PDF bytes without persisting the uploaded file."""
+    # Read in 64 KB pieces and stop as soon as it passes 5 MB, so a huge upload
+    # is never held in memory whole.
     maximum_size = 5 * 1024 * 1024
     data = bytearray()
     while chunk := await upload.read(65536):
@@ -133,10 +140,12 @@ async def read_resume(upload: UploadFile) -> bytes:
             raise HTTPException(413, "The uploaded resume exceeds the 5 MB limit.")
     if not data:
         raise HTTPException(422, "The uploaded file is empty.")
+    # Every real PDF starts with "%PDF-"; a renamed file of another type doesn't.
     if not data.startswith(b"%PDF-"):
         raise HTTPException(422, "The file does not have a valid PDF signature.")
     import pdfplumber
 
+    # Open the PDF to check its page count and page size limits.
     try:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             if not 1 <= len(pdf.pages) <= 20:
@@ -146,8 +155,9 @@ async def read_resume(upload: UploadFile) -> bytes:
                     422, "PDF pages are too large. Export at standard page size."
                 )
     except HTTPException:
-        raise
+        raise  # Our own limit messages above pass through unchanged.
     except Exception:
+        # pdfplumber couldn't open it at all: damaged or password-protected.
         raise HTTPException(
             422,
             "This PDF is unreadable or encrypted. Export an unlocked PDF and retry.",
@@ -175,6 +185,7 @@ async def upload_resume(
     preferences using `PUT /api/searches/{run_id}/confirm-profile`.
     """
 
+    # Cheap checks first: file name, chosen model and declared file type.
     if not resume.filename or not resume.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF resumes are supported.")
 
@@ -191,6 +202,8 @@ async def upload_resume(
     # Validate in memory before allocating a run ID or writing the resume.
 
     data = await read_resume(resume)
+    # Read the text, then check it is a resume and extract the profile. These are slow,
+    # blocking calls, so they run in a thread to keep the server responsive.
     try:
         resume_text = await run_in_threadpool(
             extraction.extract_text_from_resume, io.BytesIO(data)
@@ -202,6 +215,7 @@ async def upload_resume(
 
         profile, _, _ = await run_in_threadpool(structured_upload.extract, resume_text)
 
+    # 503: the check couldn't run, so try again later. 422: the file itself was rejected.
     except ResumeVerificationError as exc:
         raise HTTPException(503, str(exc)) from None
     except ValueError as exc:

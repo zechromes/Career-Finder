@@ -6,7 +6,6 @@ from backend.evaluation.structured_output import (
     required_output_schema,
     validate_assessment_response,
 )
-from backend.schemas.evaluation import RequirementVerdict
 from backend.evaluation.evidence import score_requirements
 import os
 import hashlib

@@ -69,6 +69,9 @@ Return JSON in this exact format:
 }"""
 
 
+# The reply's shape; the model must return exactly these fields.
+
+
 class HydeAd(BaseModel):
     track: str = Field(description="Distinct target job title.")
     query: str = Field(description="3-4 sentence market-style job ad.")
@@ -86,6 +89,8 @@ class QueryPlan(BaseModel):
 
 
 class ArchitectError(RuntimeError):
+    """The model call failed; callers fall back to another query builder."""
+
     pass
 
 
@@ -107,6 +112,7 @@ def _profile_input(profile, roles):
 
 
 def _generate(text):
+    """One model call for the plan; separate so tests can replace it."""
     from backend.models import profile_model_id
     from backend.profiles.extraction import structured_output
 
@@ -115,6 +121,7 @@ def _generate(text):
 
 def plan(profile, roles=()):
     """The model's plan with counts, the term cap and the years limit enforced; cached."""
+    # Same profile and prompt as before: reuse the saved plan, no model call.
     text = _profile_input(profile, roles)
     key = hashlib.sha256(f"{PROMPT_VERSION}\n{SYSTEM}\n{text}".encode()).hexdigest()
     path = HYDE_QUERY_CACHE_DIR / f"architect-{key}.json"
@@ -128,6 +135,8 @@ def plan(profile, roles=()):
 
     # The posting rule: a range counts by its minimum, so "0–2 years" fits a graduate.
     years = profile.get("years_of_experience") or 0
+    # Enforce the rules in code: up to 4 groups of up to 5 unique terms, up to 3 ads
+    # that ask for no more years than the candidate has, and up to 3 keyword lines.
     groups = [
         SkillCluster(name=group.name, skills=terms)
         for group in result.skill_groups
@@ -141,6 +150,7 @@ def plan(profile, roles=()):
         skill_groups=groups[:4],
         keyword_queries=[line.strip() for line in result.keyword_queries if line.strip()][:3],
     )
+    # Save the cleaned plan for next time.
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(result.model_dump_json(), encoding="utf-8")
     return result
@@ -153,6 +163,7 @@ def weighted_queries(result):
         [f"{group.name}: {', '.join(group.skills)}" for group in result.skill_groups],
         [f"{KEYWORDS_PREFIX}{line}" for line in result.keyword_queries],
     ]
+    # An empty family gives its share to the others.
     families = [family for family in families if family]
     weights = {}
     for family in families:

@@ -16,6 +16,7 @@ class CachedJobEmbeddings:
     def __init__(
         self, delegate, directory, model=EMBEDDING_MODEL, ttl_days=30
     ):
+        # delegate: the real embedding model. Vectors are kept for 30 days.
         self.delegate = delegate
         self.directory = Path(directory)
         self.model = model
@@ -27,10 +28,13 @@ class CachedJobEmbeddings:
 
     # Reuse valid cached job vectors and request only missing or expired embeddings.
     def embed_documents(self, texts):
+        # Each text's cache key is a hash of the model, text version and text, so a new
+        # model or text format never reuses old vectors.
         keys = [
             hashlib.sha256((self.model + "\0focused-v1\0" + text).encode()).hexdigest()
             for text in texts
         ]
+        # Load cached vectors that are fresh and look valid (a non-empty list of numbers).
         found = {}
         for key in dict.fromkeys(keys):
             path = self.directory / f"{key}.json"

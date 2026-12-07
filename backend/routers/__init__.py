@@ -21,8 +21,8 @@ def register_routers(app):
 
     app.include_router(playground_router)
     for router, service in (
-        (profile_routes, storage),
         (uploads, upload),
+        (profile_routes, storage),
         (profile_searches, profiles_service),
         (searches, search_service),
         (config_routes, configuration),

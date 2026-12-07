@@ -50,6 +50,8 @@ def _group_apify_locations(locations: list[str]) -> list[tuple[str, list[str]]]:
     """Combine hierarchical city inputs into one broad search per country."""
     if _worldwide(locations):
         return [("Worldwide", ["Worldwide"])]
+    # Group by country: "Sydney, NSW, Australia" and "Perth, WA, Australia" become one
+    # "Australia" search that remembers both requested places.
     groups = {}
     for location in locations:
         parts = [part.strip() for part in location.split(",") if part.strip()]
@@ -67,13 +69,16 @@ def _jobspy_countries(location: str, site: str) -> list[str]:
     """Select country indexes for boards that cannot search globally."""
     from jobspy.model import Country
 
+    # Every country JobSpy knows, minus its combined pseudo-countries.
     supported = [
         country
         for country in Country
         if country.name not in {"WORLDWIDE", "US_CANADA"}
     ]
+    # Worldwide: search every supported country.
     if _worldwide([location]):
         return [country.value[0].split(",")[0] for country in supported]
+    # Otherwise the country named in the location, checking comma parts from the end.
     parts = [part.strip().casefold() for part in location.split(",")]
     for part in reversed(parts):
         for country in supported:
@@ -88,18 +93,21 @@ def _jobspy_countries(location: str, site: str) -> list[str]:
     raise ValueError(f"{site} does not support the country for {location}.")
 
 
+# How long to pause a board after it rate-limits us, and JobSpy's logger per board.
 RATE_LIMIT_PAUSE_SECONDS = 30
+_JOBSPY_LOGGERS = {"linkedin": "JobSpy:LinkedIn", "indeed": "JobSpy:Indeed"}
 
 
 class _ScraperFailures(logging.Handler):
     """JobSpy sometimes logs an error and returns partial rows instead of raising."""
 
     def __init__(self):
-        super().__init__(logging.ERROR)
+        super().__init__(logging.ERROR)  # Only listen to error-level log lines.
         self.failed = False
-        self.failures = set()
+        self.failures = set()  # (board, "429" / "403" / "unknown")
 
     def emit(self, record):
+        """Called by logging for each JobSpy error line: note which board and status."""
         self.failed = True
         # Persist only an allowlisted source and status category, never raw logs
         # (which can contain request URLs, search terms or credentials).
@@ -114,6 +122,7 @@ class _ScraperFailures(logging.Handler):
         self.failures.add((board, status.group(1) if status else "unknown"))
 
     def messages(self):
+        """One user-facing message per board and status seen."""
         messages = []
         for board, status in sorted(self.failures):
             if status == "429":
@@ -123,7 +132,7 @@ class _ScraperFailures(logging.Handler):
                     )
                 )
                 continue
-            elif status == "403":
+            if status == "403":
                 detail = "blocked the request (HTTP 403). You can deselect this board and continue with other sources."
             else:
                 detail = "reported a request failure. The cause was not confirmed; try this board again later."
@@ -142,11 +151,10 @@ class _RateLimitObserver(logging.Handler):
         self.hit = False
 
     def emit(self, record):
+        """Called by logging for each error line from this board's logger."""
         if re.search(
             r"\b(?:status(?:\s+code)?|HTTP)\s*[:=]?\s*429\b", record.getMessage(), re.I
         ):
-            from backend.search.ingestion import board_cooldown
-
             self.hit = True
             board_cooldown.mark_limited(self.board)
 
@@ -168,7 +176,12 @@ def fetch_job_vacancies(
     adaptive=False,
     seen_postings=None,
 ):
-    """Reuse recent complete searches; expired and failed searches are recollected."""
+    """Reuse recent complete searches; expired and failed searches are recollected.
+
+    Steps: clean the inputs, build the cache key, then either return the cached jobs
+    (cache hit) or run fetch() below, which scrapes the boards (cache miss).
+    """
+    # "jobspy" scrapes the selected boards; "adzuna" uses only Adzuna's API.
     provider = os.getenv("JOB_SEARCH_PROVIDER", "jobspy").lower()
     # Retired boards in saved searches are skipped, not rejected.
     platforms = [
@@ -178,25 +191,33 @@ def fetch_job_vacancies(
         raise ValueError(
             "Select at least one supported job board: LinkedIn, Indeed, SEEK, Google Jobs or Adzuna."
         )
+
     search_filters = search_filters or {}
+    # Any filter that can drop postings after collection; without adaptive rounds
+    # we over-collect (3x) so enough survive the filter.
     constrained = (
         bool(search_filters.get("exclusions"))
         or search_filters.get("work_type", "any") != "any"
         or search_filters.get("seniority", "auto") not in {"auto", "any"}
     )
+
     from backend.search.ingestion.adaptive import settings
 
+    # Adaptive = collect in rounds and filter as postings arrive (web searches and the
+    # playground); None = one fixed-size scrape (CLI, or the Adzuna API provider).
     adaptive_config = settings() if adaptive and provider != "adzuna" else None
     collection_limit = n_result * 3 if constrained and not adaptive_config else n_result
     from backend.search.ingestion.boards.jobspy_details import pool_factor
 
+    # The cache key: everything that changes which postings come back. Bumping
+    # "policy" invalidates every cached collection.
     parameters = {
         "screen_pool_factors": {
             site: pool_factor(site)
             for site in platforms
             if site in {"linkedin", "indeed"}
         },
-        "policy": "collection-v11-jobspy-descriptions",
+        "policy": "collection-v13-relevance-stop",
         "adaptive": adaptive_config,
         "previous_postings": (
             sorted(_job_key(job) for job in (seen_postings or []))
@@ -214,11 +235,14 @@ def fetch_job_vacancies(
         "posted_days_old": posted_days_old,
     }
 
+    # The live collection: the job boards are only called from here, and only on a
+    # cache miss (or force_refresh). Returns (jobs, safe_to_cache).
     def fetch():
-        errors = []
-        reported = set()
+        errors = []  # Every problem reported; any at all stops the result being cached.
+        reported = set()  # Keys of problems already reported, to skip repeats.
 
         def report(message):
+            """Pass a problem to on_error once, and mark this collection as partial."""
             mark("partial")
             # A detail failure and later skipped batches are one rate-limit event.
             # Keep the first cause, without accumulating changing cooldown text.
@@ -238,11 +262,14 @@ def fetch_job_vacancies(
             if on_error:
                 on_error(message)
 
+        # jobspy logs board failures instead of raising; listen on its loggers so
+        # those failures still reach on_error and stop the result being cached.
         handler = _ScraperFailures()
         loggers = []
         if provider != "adzuna":
             import jobspy  # Create its loggers before attaching the observer.
 
+            # JobSpy's loggers ("JobSpy:LinkedIn", …) for the boards in this search.
             loggers = [
                 logger
                 for name, logger in logging.Logger.manager.loggerDict.copy().items()
@@ -253,7 +280,9 @@ def fetch_job_vacancies(
             ]
         for logger in loggers:
             logger.addHandler(handler)
+
         try:
+            # The board calls happen in here (adaptive rounds or a fixed scrape).
             jobs = _fetch_job_vacancies_uncached(
                 queries,
                 locations,
@@ -275,6 +304,8 @@ def fetch_job_vacancies(
                     else {}
                 ),
             )
+            # Adaptive rounds already filtered; the fixed scrape filters here and
+            # trims each board back to n_result.
             if constrained and not adaptive_config:
                 from backend.search.matching.filters import matches_search_filters
 
@@ -289,18 +320,24 @@ def fetch_job_vacancies(
                         eligible.append(job)
                         counts[source] = counts.get(source, 0) + 1
                 jobs = eligible
+
+            # JobSpy logged a failure: report it (or raise, when there is no on_error).
             if handler.failed:
                 messages = handler.messages()
                 if not on_error:
                     raise RuntimeError(" ".join(messages))
                 for message in messages:
                     report(message)
+            # Only a clean run is cached, so partial results get recollected next time.
             return jobs, not errors and not handler.failed
         finally:
+            # Always detach the listener, so it doesn't pile up across searches.
             for logger in loggers:
                 logger.removeHandler(handler)
 
     start = time.perf_counter()
+    # Cache hit: return stored jobs without calling fetch(). Miss or force_refresh:
+    # run fetch() and store the result if it was clean.
     jobs, hit = CollectionCache().collect(
         parameters, fetch, should_cancel, force_refresh
     )
@@ -311,16 +348,21 @@ def fetch_job_vacancies(
     jobs = _newest_first(_filter_recent_jobs(jobs, posted_days_old))
     if should_cancel and should_cancel():
         return []
+    
+    # Tell the page the results came from the cache, and how many.
     if hit and on_status:
         on_status(f"Loaded {len(jobs)} postings from the collection cache.")
+
     if hit and on_progress:
         on_progress(len(jobs))
+
     logging.getLogger(__name__).info(
         "Job collection cache_hit=%s count=%d elapsed_ms=%.1f",
         hit,
         len(jobs),
         (time.perf_counter() - start) * 1000,
     )
+
     return jobs
 
 
@@ -339,10 +381,16 @@ def _fetch_job_vacancies_uncached(
     search_filters=None,
     seen_postings=None,
 ):
-    """Fetch and normalize jobs using the configured provider."""
+    """Fetch and normalize jobs using the configured provider.
+
+    Three paths: the Adzuna API provider; adaptive rounds (web searches); or a single
+    fixed scrape of every board (CLI).
+    """
+    # No location given means search worldwide.
     locations = [location.strip() for location in locations if location.strip()] or [
         "Worldwide"
     ]
+    # Path 1: Adzuna's API as the only source.
     provider = os.getenv("JOB_SEARCH_PROVIDER", "jobspy").lower()
     if provider == "adzuna":
         print("Using Adzuna's direct jobs API.")
@@ -357,6 +405,7 @@ def _fetch_job_vacancies_uncached(
             should_cancel,
         )
 
+    # SEEK has its own collector; the other boards ("general") go through JobSpy.
     fetched_jobs = []
     seek_platform_requested = "seek" in [platform.lower() for platform in platforms]
     # shortcut: Google Jobs and the Adzuna board run only in adaptive (web)
@@ -387,8 +436,11 @@ def _fetch_job_vacancies_uncached(
 
         if should_cancel and should_cancel():
             return []
+
         if on_status:
             on_status(f"{site.title()}: collecting job postings…")
+
+        # JobSpy's search options for this one board.
         options = {
             "site_name": [site],
             "search_term": query,
@@ -403,13 +455,16 @@ def _fetch_job_vacancies_uncached(
             "fetch_description": site != "linkedin",
             "description_format": "markdown",
         }
+
         # Indeed cannot combine remote and date filters. Local filtering below
         # still applies the requested posting age to its returned jobs.
         if posted_days_old and not (site == "indeed" and remote):
             options["hours_old"] = posted_days_old * 24
         frame = scrape_jobs(**options)
+
         # Pandas uses NaN/NaT for missing cells; never serialize them as text.
         records = frame.astype(object).where(frame.notna(), None).to_dict("records")
+        # Convert JobSpy's rows to the app's posting fields.
         return [
             {
                 "title": _text_value(item, "title", default="Unknown Title"),
@@ -437,6 +492,7 @@ def _fetch_job_vacancies_uncached(
     def fetch_seek(
         query: str, search_location: str, requested_locations: list[str]
     ) -> list[dict]:
+        """SEEK results with descriptions, tagged with the places they were searched for."""
         from backend.search.ingestion.boards.seek import collect
 
         if on_status:
@@ -457,15 +513,19 @@ def _fetch_job_vacancies_uncached(
             )
         return rows
 
+    # Path 2: adaptive rounds. Below, the board-specific steps are defined and then
+    # handed to adaptive.collect, which decides what to fetch and when.
     if adaptive_config:
-        from backend.search.ingestion import adaptive as rounds, board_cooldown
+        from backend.search.ingestion import adaptive as rounds
         from backend.search.ingestion.boards import jobspy_details, google_jobs, seek
         from backend.search.matching.filters import filter_reason, work_arrangement
         from backend.search.ingestion.history import unseen_postings
 
+        # The "remote" checkbox works like choosing the Remote work type.
         filters = dict(search_filters or {})
         if remote and filters.get("work_type", "any") == "any":
             filters["work_type"] = "remote"
+        # One stream per role x board x location (x country, for Indeed).
         streams = []
         # Role-first interleaving ensures a small budget doesn't all go to one board.
         for query in dict.fromkeys(queries):
@@ -487,9 +547,9 @@ def _fetch_job_vacancies_uncached(
                     for country in countries:
                         streams.append(rounds.Stream(board, query, location, country))
 
-        blocked_boards = set()
-        reported_details = set()
-        retried_boards = set()
+        blocked_boards = set()  # Boards that failed for good in this search.
+        reported_details = set()  # Description problems already reported.
+        retried_boards = set()  # Boards already given their end-of-search retry.
         # Google Jobs pages by token, not offset: (query, location) -> next page token.
         google_tokens = {}
         # Adzuna's free tier allows few calls, so each search makes at most this many.
@@ -498,7 +558,18 @@ def _fetch_job_vacancies_uncached(
         except ValueError:
             adzuna_left = [2]
 
+        def deactivate(board, location=None):
+            """Stop every stream for `board` (only those for `location`, if given)."""
+            for item in streams:
+                if item.board == board and location in (None, item.location):
+                    item.active = False
+
         def cards(stream, budget):
+            """Fetch the next page of job cards for one stream (adaptive's fetch_cards).
+
+            Each board has its own branch below; a board that fails is switched off
+            and reported, and an empty list is returned.
+            """
             if stream.board in blocked_boards:
                 stream.active = False
                 return []
@@ -507,8 +578,10 @@ def _fetch_job_vacancies_uncached(
                 if on_error:
                     on_error(board_cooldown.message(stream.board))
                 return []
+            # Google Jobs (through SerpApi).
             if stream.board == "google":
                 key = (stream.query, stream.location)
+                # Past the first page with no next-page token: no more pages.
                 if stream.offset and not google_tokens.get(key):
                     stream.active = False
                     return []
@@ -516,9 +589,7 @@ def _fetch_job_vacancies_uncached(
                 country = "" if worldwide else _country_for_location(stream.location)
                 # Skip, without spending a search, a country Google Jobs does not serve.
                 if country in google_jobs.UNSUPPORTED_COUNTRIES:
-                    for item in streams:
-                        if item.board == "google" and item.location == stream.location:
-                            item.active = False
+                    deactivate("google", stream.location)
                     if on_error:
                         on_error(
                             f"Google Jobs is not available for {stream.location}: Google does "
@@ -534,15 +605,14 @@ def _fetch_job_vacancies_uncached(
                         # pass an explicit country if other regions are searched.
                         country,
                     )
+                # Nothing found stops only this stream; any other error stops Google entirely.
                 except google_jobs.NoResults as exc:
                     stream.active = False
                     if on_error:
                         on_error(exc.args[0])
                     return []
                 except google_jobs.GoogleJobsError as exc:
-                    for item in streams:
-                        if item.board == "google":
-                            item.active = False
+                    deactivate("google")
                     if on_error:
                         on_error(exc.args[0])
                     return []
@@ -557,6 +627,7 @@ def _fetch_job_vacancies_uncached(
                         requested_locations=[stream.location],
                     )
                 return rows
+            # Adzuna's API: limited calls per search, one country per call.
             if stream.board == "adzuna":
                 missing = not (os.getenv("ADZUNA_APP_ID") and os.getenv("ADZUNA_APP_KEY"))
                 # Adzuna searches one country index; None means the country is unknown or uncovered.
@@ -567,9 +638,8 @@ def _fetch_job_vacancies_uncached(
                 )
 
                 def stop(message, location=None):
-                    for item in streams:
-                        if item.board == "adzuna" and location in (None, item.location):
-                            item.active = False
+                    """Switch Adzuna off (for one location, or entirely) and report why."""
+                    deactivate("adzuna", location)
                     if on_error:
                         on_error(message)
                     return []
@@ -578,10 +648,9 @@ def _fetch_job_vacancies_uncached(
                     return stop(
                         "Adzuna needs an app ID and key in Settings (or ADZUNA_APP_ID and ADZUNA_APP_KEY in .env); other sources can continue."
                     )
+                # Out of Adzuna calls for this search: stop quietly.
                 if not adzuna_left[0]:
-                    for item in streams:
-                        if item.board == "adzuna":
-                            item.active = False
+                    deactivate("adzuna")
                     return []
                 if country is None:
                     return stop(
@@ -591,6 +660,7 @@ def _fetch_job_vacancies_uncached(
                         "'Berlin, Germany'. Other boards continue.",
                         stream.location,
                     )
+                # Spend one call; Adzuna counts pages from 1.
                 adzuna_left[0] -= 1
                 try:
                     rows = _adzuna_page(
@@ -615,12 +685,12 @@ def _fetch_job_vacancies_uncached(
                 for row in rows:
                     row["requested_locations"] = [stream.location]
                 return rows
+            # SEEK: one search page of cards; descriptions are read later by hydrate.
             if stream.board == "seek":
 
                 def failure(message):
-                    for item in streams:
-                        if item.board == "seek":
-                            item.active = False
+                    """Any SEEK error stops SEEK for the rest of this search."""
+                    deactivate("seek")
                     if on_error:
                         on_error(message)
 
@@ -642,16 +712,11 @@ def _fetch_job_vacancies_uncached(
                         requested_locations=[stream.location],
                     )
                 return rows
-            observer = _RateLimitObserver(stream.board)
-            logger = logging.getLogger(
-                {
-                    "linkedin": "JobSpy:LinkedIn",
-                    "indeed": "JobSpy:Indeed",
-                }[stream.board]
-            )
-            logger.addHandler(observer)
-            try:
-                rows = fetch_general(
+
+            # LinkedIn and Indeed through JobSpy. JobSpy only logs a rate limit, so a
+            # listener on its logger notices the 429.
+            def fetch_page():
+                return fetch_general(
                     stream.query,
                     stream.location,
                     stream.board,
@@ -659,6 +724,12 @@ def _fetch_job_vacancies_uncached(
                     stream.size,
                     stream.offset,
                 )
+
+            observer = _RateLimitObserver(stream.board)
+            logger = logging.getLogger(_JOBSPY_LOGGERS[stream.board])
+            logger.addHandler(observer)
+            try:
+                rows = fetch_page()
                 # A rate limit is often brief: pause once, then try this page again
                 # before giving up on the board for the rest of the search.
                 if observer.hit and not rows and stream.board not in retried_boards:
@@ -668,26 +739,27 @@ def _fetch_job_vacancies_uncached(
                         time.sleep(0.2)
                     if not budget.stopped():
                         observer.hit = False
-                        rows = fetch_general(
-                            stream.query,
-                            stream.location,
-                            stream.board,
-                            stream.country,
-                            stream.size,
-                            stream.offset,
-                        )
+                        rows = fetch_page()
+                # Still rate-limited: stop this board for the rest of the search.
                 if observer.hit:
                     blocked_boards.add(stream.board)
-                    for item in streams:
-                        if item.board == stream.board:
-                            item.active = False
+                    deactivate(stream.board)
                 return rows
             finally:
                 logger.removeHandler(observer)
 
         def early(job):
+            """Filter a card before its description is read: True keeps it.
+
+            Checks, in order: title, location, age, then the user's filters.
+            A rejected card is recorded in the drop report with its reason.
+            """
             reason = ""
-            if not _location_matches(job.get("location", ""), locations):
+            # Boards match loosely ("AI Engineer" returns "Technology Associate"); keep
+            # only titles that share a word with a searched role.
+            if not jobspy_details.linkedin_details.title_matches(job.get("title", ""), queries):
+                reason = "title does not match a searched role"
+            elif not _location_matches(job.get("location", ""), locations):
                 reason = "location does not match"
             # LinkedIn cards carry the original date; its job page has the repost
             # date, so LinkedIn's age is checked after the page is read.
@@ -708,6 +780,7 @@ def _fetch_job_vacancies_uncached(
             return not reason
 
         def final(job):
+            """Filter a job again once its description is read: True keeps it."""
             reason = filter_reason(job, filters)
             # LinkedIn's date is known only now, from its job page.
             if not reason and posted_days_old and not _is_recent(
@@ -719,6 +792,7 @@ def _fetch_job_vacancies_uncached(
             return not reason
 
         def unique(jobs, previous):
+            """`jobs` minus any already in `previous` or in this workspace's earlier results."""
             workspace = list(seen_postings or [])
             kept = unseen_postings(jobs, workspace + previous)
             if ingestion_log.active():
@@ -728,6 +802,8 @@ def _fetch_job_vacancies_uncached(
             return kept
 
         def fetch_seek_detail(job, budget):
+            """Read one SEEK job page's description. A SEEK rate limit is re-raised as
+            the LinkedIn RateLimited error, which the shared description reader handles."""
             try:
                 html = seek._request(job["url"], budget.stopped)
             except seek.SeekError as exc:
@@ -737,12 +813,15 @@ def _fetch_job_vacancies_uncached(
             return {"description": seek.description(html) if html else ""}
 
         def hydrate(rows, budget):
+            """Read descriptions for `rows`, board by board (adaptive's hydrate step)."""
             for board in dict.fromkeys(job["source_platform"] for job in rows):
                 # Google Jobs and Adzuna rows arrive with their description (Adzuna's is
                 # a snippet); there is no page to fetch.
                 if board in {"google", "adzuna"}:
                     continue
                 selected = [job for job in rows if job["source_platform"] == board]
+                # How to read one description on this board; Indeed has none (JobSpy
+                # already includes its text). Each read is counted against the budget.
                 fetch = None
                 if board == "linkedin":
                     fetch = lambda job: jobspy_details.linkedin_details.fetch_details(
@@ -757,6 +836,7 @@ def _fetch_job_vacancies_uncached(
                 )
 
                 def detail_error(message):
+                    """A rate limit blocks the board's reads; each message is shown once."""
                     if board_cooldown.is_rate_limit(message):
                         blocked_boards.add(board)
                     # The end-of-search retry would otherwise repeat the same notice.
@@ -777,6 +857,7 @@ def _fetch_job_vacancies_uncached(
                 )
             return rows
 
+        # Run the rounds with the steps defined above.
         return rounds.collect(
             streams,
             cards,
@@ -794,10 +875,12 @@ def _fetch_job_vacancies_uncached(
             duplicate=card_duplicate,
         )
 
+    # Path 3: one fixed scrape of every board (CLI). Below: the per-board search,
+    # the list of tasks, then all tasks run in parallel.
+
     def fetch_limited_board(searches: list[tuple]) -> list[dict]:
         """Share a single board budget across roles, locations and countries."""
         from backend.search.ingestion.boards import jobspy_details
-        from backend.search.ingestion import board_cooldown
 
         if not searches:
             return []
@@ -810,18 +893,16 @@ def _fetch_job_vacancies_uncached(
                 on_error(message)
                 return []
             raise RuntimeError(message)
+        # Collect a few times more cards than needed, so title screening can pick the best.
         budget = n_result * jobspy_details.pool_factor(board)
+        # Listen for a rate limit, which JobSpy only logs.
         limited = _RateLimitObserver(board)
-        logger = logging.getLogger(
-            {
-                "linkedin": "JobSpy:LinkedIn",
-                "indeed": "JobSpy:Indeed",
-            }[board]
-        )
+        logger = logging.getLogger(_JOBSPY_LOGGERS[board])
         logger.addHandler(limited)
         jobs = []
         try:
             for query, location, site, country in searches:
+                # Stop when the budget is full, the board rate-limited, or on cancel.
                 remaining = max(0, budget - len(jobs))
                 if (
                     not remaining
@@ -846,6 +927,7 @@ def _fetch_job_vacancies_uncached(
                 jobs = deduplicate_jobs(jobs + batch)[:budget]
         finally:
             logger.removeHandler(limited)
+        # Keep the n_result best title matches, then read their descriptions.
         if on_status:
             on_status(f"{board.title()}: screening {len(jobs)} job titles…")
         jobs = jobspy_details.screen_by_title(jobs, queries, n_result)
@@ -858,6 +940,7 @@ def _fetch_job_vacancies_uncached(
             **({"on_status": on_status} if on_status else {}),
         )
 
+    # Build the task list: for each board, every role x location (x country for Indeed).
     tasks = []
     for site in dict.fromkeys(general_platforms):
         board_searches = []
@@ -880,6 +963,7 @@ def _fetch_job_vacancies_uncached(
                 for country in countries
                 for query in queries
             )
+        # Indeed and LinkedIn: one task sharing one budget. Others: one task per search.
         if site in {"indeed", "linkedin"}:
             tasks.append((fetch_limited_board, board_searches))
         else:
@@ -901,6 +985,7 @@ def _fetch_job_vacancies_uncached(
         ),
         8,
     )
+    # Run the tasks; a failed task is reported and the others still count.
     with ThreadPoolExecutor(
         max_workers=min(worker_count, max(1, len(tasks)))
     ) as executor:
@@ -943,6 +1028,7 @@ def posting_text(metadata):
         return metadata["original_content"]
     if not metadata.get("job_description"):
         return None
+    # Same layout the older stored text used.
     return (
         f"Job Title: {metadata.get('title', '')}\n"
         f"Company: {metadata.get('company', '')}\n"
@@ -959,6 +1045,7 @@ def vector_record(job):
     from backend.search.matching.preferences import indexed_level
     from backend.search.matching.skill_years import posting_skill_years
 
+    # Facts read from the posting by rules (no model): date, years asked for, city/country.
     posted = _parse_posted_at(str(job.get("posted_at") or ""))
     years = stated_experience_years(job.get("description") or "")
     city, country = place(job["location"])
@@ -1006,6 +1093,8 @@ def vectorize_jobs_to_db(
     """Embed each job description and store the job documents in ChromaDB."""
     from langchain_chroma import Chroma
     from langchain_core.documents import Document
+
+    # One document per job: the text to embed plus its metadata.
     documents = [
         Document(page_content=text, metadata=metadata)
         for text, metadata in map(vector_record, jobs)
@@ -1017,6 +1106,8 @@ def vectorize_jobs_to_db(
         os.getenv("JOB_EMBEDDING_CACHE_DIR", str(JOB_EMBEDDING_CACHE_DIR)),
     )
 
+    # Shared index: add to the one index reused across searches. Otherwise build a
+    # separate index for this search in `persist_dir`.
     if shared:
         from backend.search.matching.shared_index import publish
 

@@ -7,6 +7,7 @@ regex misses is unknown, never a gap.
 import re
 from datetime import date
 
+# A number of years: "5 years", "3+ yrs", "2-4 years'" (the first number is kept).
 _YEARS = r"(?P<n>\d{1,2})\s*\+?\s*(?:(?:-|–|to)\s*\d{1,2}\s*\+?\s*)?(?:years?|yrs)['’]?"
 # A dot inside a word ("Node.js") is part of the phrase; a sentence-ending one is not.
 _PHRASE = r"(?P<phrase>(?:[^.;:\n()!?]|\.(?=\w)){2,80})"
@@ -20,11 +21,13 @@ _FORWARD = re.compile(
 )
 # "X: 2+ years" on its own line or bullet.
 _BACKWARD = re.compile(r"(?m)^[^\S\n]*[•*\-–]?[^\S\n]*(?P<phrase>[^\W\d][^:\n]{1,40}?)[^\S\n]*:[^\S\n]*" + _YEARS, re.I)
+# Words where a skill phrase ends ("Python is preferred" -> "Python").
 _CUT = re.compile(
     r"\b(?:is|are|was|be|to|that|which|who|preferred|required|desirable|essential|ideally|"
     r"including|such as|e\.?g|plus|would|will|within|in|at|for|on|from|or equivalent|or similar)\b",
     re.I,
 )
+# Separators between several skills in one phrase ("Python, SQL and Airflow").
 _SPLIT = re.compile(r",|/|&|\band\b|\bor\b", re.I)
 # Grammar, not skills: "a similar role", "the industry", "experience".
 _ARTICLES = {"a", "an", "the"}
@@ -35,6 +38,7 @@ _VAGUE_START = {"similar", "related", "relevant", "equivalent", "comparable"}
 
 
 def normalize(text):
+    """Lower-case words without punctuation or a leading "a"/"an"/"the"."""
     words = re.sub(r"[^\w+#]+", " ", str(text or "").casefold()).split()
     while words and words[0] in _ARTICLES:
         words = words[1:]
@@ -42,6 +46,8 @@ def normalize(text):
 
 
 def _skills(phrase):
+    """The skill names in a phrase: cut at the first stop word, split at commas/"and",
+    and keep pieces of 1-4 words that aren't vague ("a similar role")."""
     for item in _SPLIT.split(_CUT.split(phrase, maxsplit=1)[0]):
         # "retail sales experience" names "retail sales".
         words = [word for word in normalize(item).split() if word not in _EXPERIENCE]
@@ -68,6 +74,7 @@ def posting_skill_years(text):
 
 
 def _month(value):
+    """"2023-04" as a month count (year x 12 + month), so ranges can be subtracted; else None."""
     match = re.fullmatch(r"(\d{4})-(\d{2})", str(value or "").strip())
     return int(match[1]) * 12 + int(match[2]) - 1 if match and 1 <= int(match[2]) <= 12 else None
 
@@ -90,6 +97,7 @@ def candidate_skill_years(profile, today=None):
             if dated:
                 # A set of months, so overlapping entries count once.
                 months.setdefault(skill, set()).update(range(start, end + 1))
+    # Strongest kind wins: dated, then undated evidence, then a skills-list entry.
     years = {skill: ("dated", len(span) / 12) for skill, span in months.items()}
     years.update({skill: ("undated", None) for skill in evidenced - years.keys()})
     for skill in map(normalize, ((profile or {}).get("tech_skills") or []) + ((profile or {}).get("soft_skills") or [])):
@@ -98,6 +106,7 @@ def candidate_skill_years(profile, today=None):
     return years
 
 
+# How strong each kind of evidence is, for picking the best match.
 _RANK = {"dated": 2, "undated": 1, "listed": 0}
 
 
@@ -131,6 +140,7 @@ def skill_penalty(matches):
     """Lowest per-skill step with a one-year stretch; None when the posting states no skill years."""
     if not matches:
         return None
+    # Years counted per kind: real years if dated, 0.5 if undated or listed, 0 if missing.
     return min(
         years_step(m["required"] - ((m["years"] if m["kind"] == "dated" else 0.0 if m["kind"] == "none" else 0.5) + 1))
         for m in matches
@@ -138,6 +148,7 @@ def skill_penalty(matches):
 
 
 def _coverage(match):
+    """How fully one required skill is covered, 0-1."""
     if match["kind"] == "dated":
         # Meeting the requirement is full credit; never below undated evidence.
         return max(0.25, min(1.0, match["years"] / match["required"])) if match["required"] else 1.0
@@ -151,6 +162,7 @@ def skill_adjustment(matches):
     return 0.2 * (sum(map(_coverage, matches)) / len(matches) - 0.5)
 
 
+# Sentence breaks, and any mention of a number of years.
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 _ANY_YEARS = re.compile(_YEARS, re.I)
 

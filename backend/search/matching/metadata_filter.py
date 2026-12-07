@@ -20,6 +20,7 @@ FIELDS = {"location": "location", "work arrangement": "work_arrangement", "fresh
 def user_metadata(profile=None, locations=(), work_type="any", posted_days_old=0, now=None):
     """The user's preferences and profile as the same lowercase values the index stores."""
     profile = profile or {}
+    # Each requested location as {city, country}, without repeats.
     places = []
     for location in locations:
         city, country = place(location)
@@ -47,6 +48,8 @@ def _all(clauses):
 def where_clauses(user):
     """Named Chroma clauses, each keeping unknown values; empty when nothing is non-negotiable."""
     clauses = {}
+    # Location: for each requested place, the job is there (or doesn't say), or it is
+    # remote within that country. Matching any one requested place is enough.
     places = []
     for spot in user["places"]:
         here = _all([{key: {"$in": [value, ""]}} for key, value in spot.items() if value])
@@ -57,10 +60,12 @@ def where_clauses(user):
         places.append({"$or": [here, anywhere]})
     if places:
         clauses["location"] = places[0] if len(places) == 1 else {"$or": places}
+    # Work arrangement: the one asked for, or not stated.
     if user["work_arrangement"] != "unknown":
         clauses["work arrangement"] = {
             "work_arrangement": {"$in": [user["work_arrangement"], "unknown"]}
         }
+    # Freshness: posted after the cut-off, or no date known (-1).
     if user["posted_after_ts"] is not None:
         clauses["freshness"] = {
             "$or": [{"posted_at_ts": {"$gte": user["posted_after_ts"]}}, {"posted_at_ts": -1}]
@@ -69,6 +74,7 @@ def where_clauses(user):
 
 
 def where(clauses):
+    """All clauses combined into one Chroma filter (None when there are none)."""
     return _all(list(clauses.values()))
 
 
@@ -77,12 +83,14 @@ def preview(records, clauses):
     import chromadb
     from chromadb.config import Settings
 
+    # A throwaway in-memory collection holding just the records' metadata (dummy vectors).
     client = chromadb.EphemeralClient(Settings(anonymized_telemetry=False))
     store = client.create_collection(f"prefilter-{uuid.uuid4().hex}")
     try:
         ids = [str(index) for index in range(len(records))]
         store.add(ids=ids, embeddings=[[0.0] for _ in ids], metadatas=records)
         reasons = [[] for _ in ids]
+        # Run each clause alone; a record it doesn't return failed it.
         for name, clause in clauses.items():
             kept = set(store.get(where=clause, include=[])["ids"])
             for index, record in enumerate(records):

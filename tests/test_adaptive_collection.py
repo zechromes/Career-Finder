@@ -127,6 +127,30 @@ class AdaptiveTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(len(result), 20)
 
+    def test_paging_stops_at_the_boards_off_role_tail(self):
+        # Share of titles holding every searched word, page by page (board relevance order).
+        shares = [1.0, 0.4, 0.2, 1.0]
+        calls = []
+
+        def cards(stream, budget):
+            page = stream.offset // 20
+            calls.append(page)
+            on_role = int(shares[page] * 20)
+            return [
+                dict(
+                    posting(f"{page}-{i}"),
+                    title="AI Engineer" if i < on_role else "Data Engineer",
+                )
+                for i in range(20)
+            ]
+
+        result = self.run_collection(
+            [adaptive.Stream("indeed", "AI Engineer", "Sydney")], cards
+        )
+        # Page 3 (0.2) is under a quarter of page 1 (1.0): it is kept, then paging stops.
+        self.assertEqual(calls, [0, 1, 2])
+        self.assertEqual(len(result), 60)
+
     def test_every_batch_is_used_and_cancellation_stops_it(self):
         calls = []
 

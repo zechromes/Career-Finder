@@ -17,6 +17,7 @@ RETRY_WAITS = (30, 60, 120)
 
 
 def _setting(name, default, maximum):
+    """A whole-number setting from the environment, kept between 1 and `maximum`."""
     try:
         return min(maximum, max(1, int(os.getenv(name, str(default)))))
     except ValueError:
@@ -24,6 +25,7 @@ def _setting(name, default, maximum):
 
 
 def settings():
+    """Collection limits: search pages (batches), description reads (details), seconds."""
     return {
         "batches": _setting("JOB_COLLECTION_MAX_BATCHES", 30, 100),
         "details": _setting("JOB_COLLECTION_MAX_DETAILS", 60, 500),
@@ -34,16 +36,20 @@ def settings():
 
 @dataclass
 class Stream:
+    """One board + role + location search, paged through over several rounds."""
+
     board: str
     query: str
     location: str
     country: str = "usa"
-    offset: int = 0
-    calls: int = 0
-    raw: int = 0
-    useful: int = 0
-    active: bool = True
-    last_page: tuple = ()
+    offset: int = 0  # Where the next page starts.
+    calls: int = 0  # Pages requested so far.
+    raw: int = 0  # Cards received so far.
+    useful: int = 0  # Postings it added to the results.
+    active: bool = True  # False once it runs dry, fails or turns off-topic.
+    last_page: tuple = ()  # The previous page, to notice a board repeating itself.
+    # First page's share of titles holding every searched word; None until read.
+    first_share: float | None = None
 
     @property
     def size(self):
@@ -58,6 +64,8 @@ class Stream:
 
 
 class Budget:
+    """Counts pages and description reads against the limits, and tracks the deadline."""
+
     def __init__(self, config, cancelled=None, clock=time.monotonic):
         self.config = config
         self.cancelled = cancelled or (lambda: False)
@@ -73,12 +81,15 @@ class Budget:
         self.retrying = False
 
     def timed_out(self):
+        """Whether the time limit has passed."""
         return self.deadline is not None and self.clock() >= self.deadline
 
     def stopped(self):
+        """Whether to stop now: cancelled by the user or out of time."""
         return self.cancelled() or self.timed_out()
 
     def can_detail(self):
+        """Whether another description may be read now."""
         return not self.stopped() and (
             self.finishing or self.details < self.config["details"]
         )
@@ -89,6 +100,16 @@ class Budget:
         return operation(job)
 
 
+def _on_role_share(rows, query):
+    """Share of card titles that contain every word of the searched role."""
+    from backend.search.ingestion.boards.linkedin_details import _tokens
+
+    role = _tokens(query)
+    if not rows or not role:
+        return 0.0
+    return sum(role <= _tokens(row.get("title", "")) for row in rows) / len(rows)
+
+
 @stage("jobs.select_descriptions")
 def select_details(jobs, queries, limit):
     """Reserve a quarter for board-order exploration outside title-ranked picks."""
@@ -96,6 +117,8 @@ def select_details(jobs, queries, limit):
 
     if len(jobs) <= limit:
         return list(jobs)
+    # Three quarters: the best title matches. One quarter: the next jobs in the board's
+    # own order, in case a good job has an unusual title.
     explore = max(1, math.ceil(limit / 4))
     ranked = screen_by_title(jobs, queries, limit - explore)
     identities = {id(job) for job in ranked}
@@ -125,6 +148,12 @@ def collect(
 
     Before any description fetch, `duplicate(job, others)` may name a kept posting from
     another board that is the same job; the card is then dropped instead of fetched.
+
+    How it works: each round fetches one page of job cards from one stream, filters
+    them, and reads descriptions for the most promising few. After the rounds, the
+    remaining cards' descriptions are read, then failed reads are retried. Callers
+    pass in the board-specific steps: fetch_cards, hydrate (read descriptions),
+    early/final (filters before/after the description) and unique (deduplicate).
     """
     budget = Budget(config, cancelled, clock)
     # Background reads are not held to the round fetch limit; cancellation or the time
@@ -132,8 +161,12 @@ def collect(
     side = Budget(config, cancelled, clock)
     side.deadline = budget.deadline
     side.finishing = True
+    # Guards the lists below, which background threads also change.
     lock = threading.Lock()
+    # Per-board queues and threads for background reads, and errors they raised.
     inboxes, workers, failures = {}, [], []
+    # results: kept postings. seen: every card so far, for deduplication.
+    # pending: cards waiting for a description read. retry: reads to try again.
     results, seen, pending, retry = [], [], [], []
     # First occurrence of every board/role pair comes before additional locations.
     occurrences = {}
@@ -144,11 +177,14 @@ def collect(
         occurrences[key] = occurrence + 1
         ordered.append((occurrence, index, stream))
     unvisited = [row[2] for row in sorted(ordered, key=lambda row: row[:2])]
+    # How many descriptions each stream's first page may read: the read limit shared
+    # evenly across the board/role pairs, so early streams can't use it all.
     initial_slice = max(
         1, config["details"] // max(1, min(len(occurrences), config["batches"]))
     )
 
     def status(text):
+        """Show a progress message, unless the search was cancelled."""
         if on_status and not budget.cancelled():
             on_status(text)
 
@@ -158,11 +194,13 @@ def collect(
         rows = not_elsewhere(rows)
         if not rows:
             return 0
+        # Out of time or cancelled: park the cards; they are reported as not read.
         if budget.stopped():
             with lock:
                 pending.extend(rows)
             return 0
         hydrated = hydrate(rows, budget)
+        # Sort each card: retry later, drop, wait for the checkpoint, or keep.
         with lock:
             before = len(results)
             with collection_step("filter_descriptions") as trace:
@@ -181,6 +219,7 @@ def collect(
                         accepted.append(job)
                 if trace is not None:
                     trace["result_count"] = len(accepted)
+            # Add the kept jobs to the results, removing any duplicates.
             with collection_step("merge_unique_results") as trace:
                 results = unique(results + accepted, [])
                 if trace is not None:
@@ -218,6 +257,7 @@ def collect(
         return kept
 
     def read_in_background(inbox):
+        """Thread body: read descriptions for each batch queued for this board, until None."""
         try:
             while (item := inbox.get()) is not None:
                 stream, rows = item
@@ -227,6 +267,7 @@ def collect(
             failures.append(exc)
 
     def queue_background(stream, rows):
+        """Hand cards to the board's background thread, starting it on first use."""
         if stream.board not in inboxes:
             inboxes[stream.board] = queue.Queue()
             worker = threading.Thread(
@@ -244,6 +285,8 @@ def collect(
         # Search until every batch is used (or every stream runs dry); waiting cards are
         # read at the checkpoint below.
         while budget.batches < config["batches"] and not budget.stopped():
+            # Pick the next stream: first visit every stream once, then favour the
+            # streams whose cards most often became results (fewer pages breaks ties).
             if unvisited:
                 stream = unvisited.pop(0)
             else:
@@ -264,6 +307,8 @@ def collect(
                 )
                 budget.batches += 1
                 stream.calls += 1
+                # Fetch one page of cards. A failing board is switched off and reported;
+                # other boards carry on.
                 try:
                     rows = fetch_cards(stream, budget)
                 except Exception:
@@ -276,6 +321,7 @@ def collect(
                     else:
                         raise
                     continue
+                # The same page as last time means the board has no more pages.
                 signature = tuple(
                     job.get("url")
                     or (
@@ -293,8 +339,18 @@ def collect(
                 ingestion_log.collected(stream.board, raw_count)
                 stream.raw += raw_count
                 stream.offset += stream.size
+                # A short page is the last page.
                 if raw_count < stream.size:
                     stream.active = False
+                # Boards rank by relevance, so a page far less on-role than the first is
+                # their loose tail: keep it, then stop paging (1/4 measured on SEEK).
+                share = _on_role_share(rows, stream.query)
+                if stream.first_share is None:
+                    stream.first_share = share
+                elif share < stream.first_share / 4:
+                    stream.active = False
+                # Filter the cards on what they show (title, location…), then drop any
+                # already seen in this search or earlier ones.
                 with collection_step("filter_cards") as trace:
                     eligible = [job for job in rows if early(job)]
                     if trace is not None:
@@ -311,6 +367,8 @@ def collect(
                     # Read at the board's own pace while the rounds go on.
                     queue_background(stream, fresh)
                     continue
+                # Read descriptions for up to 10 of the best cards now (fewer on a
+                # stream's first page); the rest wait for the checkpoint.
                 selected = select_details(
                     fresh,
                     [stream.query],
@@ -328,6 +386,7 @@ def collect(
             status(
                 f"Job search finished; reading descriptions for {len(pending)} collected postings…"
             )
+        # Read the waiting cards 10 at a time, best title matches first.
         deferred_round = 1
         while pending and not budget.stopped():
             with collection_batch("mixed", deferred_round, deferred=True) as batch_trace:
@@ -339,6 +398,7 @@ def collect(
                     batch_trace["result_count"] = added
             deferred_round += 1
         # Background reads finish before the retries, which ask each board once more.
+        # None tells each background thread it has no more work.
         for inbox in inboxes.values():
             inbox.put(None)
         if any(worker.is_alive() for worker in workers) and not budget.cancelled():
@@ -349,6 +409,7 @@ def collect(
             )
         for worker in workers:
             worker.join()
+        # An error inside a background thread is raised here, in the main flow.
         if failures:
             raise failures[0]
         # Descriptions a board rate-limited or failed: wait, then read them before ending.
@@ -359,6 +420,7 @@ def collect(
             status(
                 f"Waiting {wait} s, then retrying {len(retry)} descriptions that were rate-limited or failed…"
             )
+            # Wait one second at a time so a cancel or the time limit stops the wait.
             for _ in range(wait):
                 if budget.stopped():
                     break
@@ -369,6 +431,7 @@ def collect(
             enrich(rows)
         if budget.cancelled():
             return []
+        # Record in the drop report every card whose description was never read.
         for job in retry:
             ingestion_log.drop(
                 job, "description", "rate-limited or failed; not read after retries"
@@ -376,6 +439,7 @@ def collect(
         # Cards whose description was never read before the time limit.
         for job in pending:
             ingestion_log.drop(job, "budget", "time limit reached; description not read")
+        # Summarise why collection ended and how much of the search it covered.
         coverage = sum(stream.calls > 0 for stream in streams)
         # Searching ends when the time limit passes, the batches are used, or every stream runs dry.
         if budget.timed_out():

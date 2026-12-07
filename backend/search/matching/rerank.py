@@ -15,11 +15,13 @@ LIMIT = 200
 
 
 def enabled():
+    """On unless RERANKER=off."""
     return os.getenv("RERANKER", "on").strip().lower() != "off"
 
 
 @lru_cache(maxsize=1)
 def _model():
+    """Load the tokenizer and model once per process (downloaded on first use)."""
     import onnxruntime
     from huggingface_hub import hf_hub_download
     from tokenizers import Tokenizer
@@ -40,6 +42,7 @@ def scores(query, texts, batch=32):
 
     tokenizer, session = _model()
     result = []
+    # Score 32 pairs at a time: tokenize, pack into number arrays, run the model.
     for start in range(0, len(texts), batch):
         pairs = tokenizer.encode_batch([(query, text) for text in texts[start : start + batch]])
         feed = {
@@ -58,6 +61,7 @@ def fuse(items, relevance, weight=1.0):
     """Fuse the incoming order with the order of `relevance` (one score per item in
     items[:LIMIT]) using weighted RRF. Fusing, rather than replacing, means a poor
     model can only nudge the order."""
+    # Only the first LIMIT items are reranked; the rest stay where they are.
     head, tail = items[:LIMIT], items[LIMIT:]
     model_order = sorted(range(len(head)), key=lambda index: -relevance[index])
     fused = reciprocal_rank_fusion(
@@ -68,6 +72,7 @@ def fuse(items, relevance, weight=1.0):
 
 @stage("jobs.rerank")
 def rerank(query, items, text, weight=1.0):
+    """Reorder `items` by how well each one's text (from `text(item)`) fits `query`."""
     if len(items) < 2:
         return list(items)
     return fuse(items, scores(query, [text(item) for item in items[:LIMIT]]), weight)

@@ -77,24 +77,21 @@ def persist_run(run_id):
 def phases_for(run):
     phase = run.get("phase", 0)
     status_value = run.get("status")
-    return {
-        str(number): (
-            "failed"
-            if status_value == "error" and number == phase
-            else (
-                "done"
-                if number < phase
-                or status_value == "complete"
-                or (number == 1 and status_value == "awaiting_search")
-                else (
-                    "active"
-                    if number == phase and status_value == "running"
-                    else "pending"
-                )
-            )
-        )
-        for number in range(1, 5)
-    }
+
+    def state(number):
+        if status_value == "error" and number == phase:
+            return "failed"
+        if (
+            number < phase
+            or status_value == "complete"
+            or (number == 1 and status_value == "awaiting_search")
+        ):
+            return "done"
+        if number == phase and status_value == "running":
+            return "active"
+        return "pending"
+
+    return {str(number): state(number) for number in range(1, 5)}
 
 
 # Return a detached run snapshot with the current worker lifecycle state.
@@ -159,8 +156,7 @@ async def limits(request: Request, call_next):
                 )
         except ValueError:
             return JSONResponse({"detail": "Invalid content length."}, 400)
-    if request.method in {"POST", "PUT"}:
-        key = request.client.host if request.client else "local"
+        key =request.client.host if request.client else "local"
         now = time.monotonic()
         # Update this client’s request counter as one operation.
         # Concurrent requests must not both pass the limit using the same old count.

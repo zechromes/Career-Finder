@@ -73,7 +73,9 @@ async def upload_stage(
     """Read a PDF into a profile as an upload does (or with the fast pipeline), then check it."""
     if not resume.filename or not resume.filename.lower().endswith(".pdf"):
         raise HTTPException(400, "Only PDF resumes are supported.")
+    
     data = await upload.read_resume(resume)
+
     with _latency() as latency:
         try:
             text = await run_in_threadpool(
@@ -88,6 +90,7 @@ async def upload_stage(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         check = upload_check.check(profile)
+
     return {"profile": profile, "check": check, "latency": latency, "model": used, "structured": structured}
 
 
@@ -181,6 +184,7 @@ def ingestion_stage(body: Preferences):
 
     try:
         with _latency() as latency, ingestion_log.recording(log):
+
             jobs = collection.fetch_job_vacancies(
                 body.queries,
                 locations,
@@ -205,6 +209,7 @@ def ingestion_stage(body: Preferences):
 
     encoding = tiktoken.get_encoding("cl100k_base")
     vector_records = [collection.vector_record(job) for job in jobs]
+    
     return dict(
         status=status[0],
         messages=messages,

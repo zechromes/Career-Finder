@@ -21,8 +21,11 @@ LOGGER = logging.getLogger(__name__)
 JOBSPY_LOGGER = logging.getLogger("JobSpy:LinkedIn")
 # LinkedIn's guest pages answer HTTP 429 to quick bursts; space job-page requests.
 REQUEST_INTERVAL_SECONDS = 2.0
+# When the last job page was requested (a list so functions can update it).
 _last_request = [0.0]
+# The job number in a LinkedIn job link, e.g. ".../jobs/view/data-engineer-4012345678".
 _JOB_ID = re.compile(r"linkedin\.com/jobs/view/(?:[^/?#]*-)?(\d+)")
+# Words for title comparison ("+" and "#" kept for C++ and C#), minus filler words.
 _WORD = re.compile(r"[a-z0-9+#]+")
 _STOPWORDS = {"and", "or", "the", "a", "an", "of", "for", "in", "to", "with", "at"}
 
@@ -36,23 +39,35 @@ def pool_factor() -> int:
 
 
 def job_id(url: str) -> str | None:
+    """LinkedIn's job number from a job link, or None for other links."""
     match = _JOB_ID.search(url or "")
     return match.group(1) if match else None
 
 
 def _tokens(text: str) -> set[str]:
+    """The meaningful lower-case words of `text`."""
     return {
         word for word in _WORD.findall((text or "").lower()) if word not in _STOPWORDS
     }
+
+
+def title_matches(title: str, queries: list[str]) -> bool:
+    """True when the title shares a whole word with a requested role.
+
+    shortcut: exact words only, so synonyms ("ML" for "AI") are dropped; add aliases if that bites.
+    """
+    title_words = _tokens(title)
+    return any(title_words & _tokens(query) for query in queries)
 
 
 def screen_by_title(jobs: list[dict], queries: list[str], keep: int) -> list[dict]:
     """Keep the jobs whose titles best overlap a requested role; ties keep board order."""
     if len(jobs) <= keep:
         return list(jobs)
-    roles = [_tokens(query) for query in queries if _tokens(query)]
+    roles = [role for role in map(_tokens, queries) if role]
 
     def score(job):
+        """Best share of a role's words found in the title (1.0 = all of them)."""
         title = _tokens(job.get("title", ""))
         if not roles or not title:
             return 0.0
@@ -66,6 +81,8 @@ class DescriptionCache:
     """Small per-posting cache keyed by LinkedIn job id with a bounded lifetime."""
 
     def __init__(self, directory=None, ttl=None, clock=time.time):
+        # Arguments are for tests; normally the environment or defaults decide
+        # (entries live 7 days = 604800 seconds).
         self.directory = Path(
             directory
             or os.getenv("LINKEDIN_DESCRIPTION_CACHE_DIR")
@@ -80,11 +97,13 @@ class DescriptionCache:
         self.clock = clock
 
     def _path(self, identifier: str) -> Path:
+        """The entry's file, named by a hash so any identifier is a safe file name."""
         return (
             self.directory / f"{hashlib.sha256(identifier.encode()).hexdigest()}.json"
         )
 
     def get(self, identifier: str) -> dict | None:
+        """The cached details if fresh and non-empty; otherwise None (expired ones are deleted)."""
         path = self._path(identifier)
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
@@ -102,8 +121,11 @@ class DescriptionCache:
         return None
 
     def put(self, identifier: str, details: dict) -> None:
+        """Save a description (with logo and date); skipped when empty or caching is off."""
         if not self.ttl or not details.get("description"):
             return
+        # Write to a temporary file and swap it in, so readers never see half a file.
+        # A failed write only logs a warning: the cache is optional.
         try:
             self.directory.mkdir(parents=True, exist_ok=True)
             path = self._path(identifier)
@@ -146,8 +168,10 @@ def fetch_details(identifier: str, session=None) -> dict:
     )
     if response.status_code == 429:
         raise RateLimited()
+    # Any other error, or a redirect to the sign-up page: no details available.
     if response.status_code != 200 or "linkedin.com/signup" in str(response.url):
         return {}
+    # Find the description block and the company logo in the page's HTML.
     soup = BeautifulSoup(response.text, "html.parser")
     markup = soup.find("div", class_=lambda x: x and "show-more-less-html__markup" in x)
     logo = soup.find("img", {"class": "artdeco-entity-image"})
@@ -157,16 +181,14 @@ def fetch_details(identifier: str, session=None) -> dict:
 
     shown = soup.find(class_="posted-time-ago__text")
     posted = _parse_posted_at(shown.get_text(" ", strip=True)) if shown else None
+    # Convert the description HTML to Markdown text, as JobSpy does for its own results.
+    description = ""
+    if markup is not None:
+        html = remove_attributes(markup).prettify(formatter="html")
+        description = (markdown_converter(html) or "").strip()
     return {
         "posted_at": posted.date().isoformat() if posted else "",
-        "description": (
-            (
-                markdown_converter(remove_attributes(markup).prettify(formatter="html"))
-                or ""
-            ).strip()
-            if markup is not None
-            else ""
-        ),
+        "description": description,
         "company_logo": (logo.get("data-delayed-url") or "") if logo else "",
     }
 
@@ -179,9 +201,11 @@ def hydrate(
     limited = False
     fetched = reused = 0
     for job in jobs:
+        # Skip cards that already have text or aren't LinkedIn jobs.
         identifier = job_id(job.get("url", ""))
         if job.get("description") or not identifier:
             continue
+        # Cache first; request the page only while not rate-limited or cancelled.
         details = cache.get(identifier)
         if details:
             reused += 1
@@ -199,6 +223,7 @@ def hydrate(
                 continue
             fetched += 1
             cache.put(identifier, details)
+        # Copy the details onto the card.
         job["description"] = details.get("description") or ""
         if details.get("posted_at"):
             job["posted_at"] = details["posted_at"]

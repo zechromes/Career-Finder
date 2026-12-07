@@ -152,9 +152,24 @@ const summary = computed(() => {
     reasons: [...reasons.values()].sort((a, b) => b.count - a.count),
   }
 })
+// Search and board filter over the kept and dropped job lists.
+const jobSearch = ref('')
+const jobBoard = ref('')
+function jobShown(job: { title: string; company: string; location: string; board: string }) {
+  const words = jobSearch.value.trim().toLowerCase()
+  const text = `${job.title} ${job.company} ${job.location}`.toLowerCase()
+  return (!jobBoard.value || job.board === jobBoard.value) && (!words || text.includes(words))
+}
+// Records line up with jobs by index, so pair them before filtering.
+const keptJobs = computed(() =>
+  (collected.value?.jobs || [])
+    .map((job, index) => ({ job, record: collected.value!.records[index] }))
+    .filter(({ job }) => jobShown(job)),
+)
+const droppedShown = computed(() => (collected.value?.dropped || []).filter(jobShown))
 const droppedByReason = computed(() => {
   const groups = new Map<string, S['DroppedJob'][]>()
-  for (const job of collected.value?.dropped || []) {
+  for (const job of droppedShown.value) {
     const label = `${stageNames[job.stage] || job.stage}: ${job.reason}`
     groups.set(label, [...(groups.get(label) || []), job])
   }
@@ -797,12 +812,38 @@ async function runGeneration() {
             </tbody>
           </table>
         </div>
+        <div class="panel grid gap-4 sm:grid-cols-2" role="search" aria-label="Filter jobs">
+          <label class="field-label"
+            >Search jobs
+            <input
+              v-model="jobSearch"
+              type="search"
+              class="field"
+              placeholder="Title, company or location"
+          /></label>
+          <label class="field-label"
+            >Board
+            <select v-model="jobBoard" class="field">
+              <option value="">All boards</option>
+              <option v-for="row in summary.boards" :key="row.board" :value="row.board">
+                {{ row.board }}
+              </option>
+            </select></label
+          >
+        </div>
         <section aria-labelledby="kept-title" class="space-y-3">
           <h3 id="kept-title" class="text-lg font-semibold">
-            Kept jobs ({{ collected.jobs.length }})
+            Kept jobs ({{
+              keptJobs.length === collected.jobs.length
+                ? collected.jobs.length
+                : `${keptJobs.length} of ${collected.jobs.length}`
+            }})
           </h3>
           <p v-if="!collected.jobs.length" class="text-sm text-slate-600 dark:text-slate-300">
             No jobs were kept.
+          </p>
+          <p v-else-if="!keptJobs.length" class="text-sm text-slate-600 dark:text-slate-300">
+            No kept jobs match the search.
           </p>
           <p v-else class="text-sm text-slate-600 dark:text-slate-300">
             Each job's <strong>Vector DB record</strong> is what a real search embeds and stores in
@@ -814,8 +855,8 @@ async function runGeneration() {
           </p>
           <ul class="grid gap-3 md:grid-cols-2">
             <li
-              v-for="(job, index) in collected.jobs"
-              :key="index"
+              v-for="{ job, record } in keptJobs"
+              :key="job.url + job.title"
               class="rounded-xl border border-slate-200 p-4 dark:border-slate-700"
             >
               <a
@@ -832,9 +873,7 @@ async function runGeneration() {
                   >Posted {{ postedOn(job.posted_at) }}</span
                 >
                 <span class="chip">{{ job.description_chars.toLocaleString() }} characters</span>
-                <span class="chip"
-                  >{{ collected.records[index].tokens.toLocaleString() }} embedded tokens</span
-                >
+                <span class="chip">{{ record.tokens.toLocaleString() }} embedded tokens</span>
               </div>
               <details class="mt-3">
                 <summary
@@ -850,7 +889,7 @@ async function runGeneration() {
                   {{ job.description || 'No description was collected.' }}
                 </p>
               </details>
-              <details v-for="record in [collected.records[index]]" :key="index" class="mt-2">
+              <details class="mt-2">
                 <summary
                   class="cursor-pointer text-sm font-semibold text-indigo-700 dark:text-indigo-300"
                 >
@@ -895,10 +934,13 @@ async function runGeneration() {
         </section>
         <section v-if="collected.dropped.length" aria-labelledby="dropped-title" class="space-y-3">
           <h3 id="dropped-title" class="text-lg font-semibold">
-            Dropped jobs ({{ collected.dropped.length }} shown)
+            Dropped jobs ({{ droppedShown.length }} shown)
           </h3>
           <p class="text-sm text-slate-600 dark:text-slate-300">
             A sample capped per reason, so it can be shorter than the Dropped total.
+          </p>
+          <p v-if="!droppedShown.length" class="text-sm text-slate-600 dark:text-slate-300">
+            No dropped jobs match the search.
           </p>
           <details
             v-for="group in droppedByReason"
