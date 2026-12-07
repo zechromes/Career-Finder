@@ -895,7 +895,10 @@ export interface components {
         };
         /** Body_upload_benchmark_stage_api_playground_upload_benchmark_post */
         Body_upload_benchmark_stage_api_playground_upload_benchmark_post: {
-            /** Resume */
+            /**
+             * Resume
+             * Format: binary
+             */
             resume: string;
             /** Section Models */
             section_models: string[];
@@ -914,6 +917,7 @@ export interface components {
         Body_upload_resume: {
             /**
              * Resume
+             * Format: binary
              * @description Your resume as a PDF file, up to 5 MB.
              */
             resume: string;
@@ -926,7 +930,10 @@ export interface components {
         };
         /** Body_upload_stage_api_playground_upload_post */
         Body_upload_stage_api_playground_upload_post: {
-            /** Resume */
+            /**
+             * Resume
+             * Format: binary
+             */
             resume: string;
             /** Model */
             model?: string | null;

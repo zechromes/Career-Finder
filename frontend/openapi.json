@@ -1980,6 +1980,7 @@
         "properties": {
           "resume": {
             "type": "string",
+            "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "Resume"
           },
@@ -2016,6 +2017,7 @@
         "properties": {
           "resume": {
             "type": "string",
+            "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "Resume",
             "description": "Your resume as a PDF file, up to 5 MB."
@@ -2037,6 +2039,7 @@
         "properties": {
           "resume": {
             "type": "string",
+            "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "Resume"
           },
