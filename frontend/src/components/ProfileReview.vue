@@ -1,7 +1,8 @@
 <!-- Validate the editable profile or search-only preferences before emitting confirmation. -->
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useProfileStore } from '../stores/profile'
+import { unsetProviders } from '../utils/providerKeys'
 import type { ModelOption } from '../types/domain'
 import type { components } from '../types/api'
 import LocationInput from './LocationInput.vue'
@@ -55,6 +56,26 @@ const searchNote = computed(() => {
   const ago = minutes < 1 ? 'less than a minute ago' : `${minutes} minute${minutes === 1 ? '' : 's'} ago`
   return `You searched these boards, roles and locations ${ago}; results may mostly repeat.`
 })
+// Paid boards and evaluation models need a key; without one they are skipped.
+const unset = ref(new Set<string>())
+// If the key status can't be loaded, show no warnings rather than wrong ones.
+onMounted(() =>
+  unsetProviders()
+    .then((found) => (unset.value = found))
+    .catch(() => {}),
+)
+const boardKeys: Record<string, [string, string]> = {
+  google: ['serpapi', 'Google (SerpApi)'],
+  adzuna: ['adzuna', 'Adzuna'],
+}
+const modelKeys: Record<string, string> = { claude: 'anthropic', gpt: 'openai', gemini: 'google' }
+const boardsWithoutKey = computed(() =>
+  (store.preferences.platforms || [])
+    .filter((board) => unset.value.has(boardKeys[board]?.[0]))
+    .map((board) => boardKeys[board][1]),
+)
+const modelWithoutKey = (model: ModelOption) => unset.value.has(modelKeys[model.value])
+const noModelKey = computed(() => props.models.length > 0 && props.models.every(modelWithoutKey))
 // Validate required search choices before emitting the confirmed draft.
 function confirm() {
   validation.value = ''
@@ -258,6 +279,15 @@ function confirm() {
             }}</label
           >
         </fieldset>
+        <p
+          v-if="boardsWithoutKey.length"
+          role="alert"
+          class="sm:col-span-2 text-sm text-amber-800 dark:text-amber-200"
+        >
+          No API key for {{ boardsWithoutKey.join(' or ') }}, so
+          {{ boardsWithoutKey.length > 1 ? 'these boards' : 'this board' }} will be skipped.
+          <RouterLink to="/settings/keys" class="underline">Add a key in Settings</RouterLink>
+        </p>
         <p v-if="searchNote" role="status" class="sm:col-span-2 text-sm text-slate-700 dark:text-slate-200">
           {{ searchNote }}
         </p>
@@ -270,9 +300,18 @@ function confirm() {
           <p
             v-for="model in props.models"
             :key="model.value"
-            class="mt-1 text-xs text-slate-600 dark:text-slate-300"
+            class="mt-1 text-xs"
+            :class="
+              modelWithoutKey(model)
+                ? 'text-amber-800 dark:text-amber-200'
+                : 'text-slate-600 dark:text-slate-300'
+            "
           >
-            {{ model.label }}
+            {{ model.label }}{{ modelWithoutKey(model) ? ' (no API key, skipped)' : '' }}
+          </p>
+          <p v-if="noModelKey" role="alert" class="mt-2 text-sm text-amber-800 dark:text-amber-200">
+            No evaluation model has an API key, so jobs can't be evaluated.
+            <RouterLink to="/settings/keys" class="underline">Add a key in Settings</RouterLink>
           </p>
         </div>
       </div>
