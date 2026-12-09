@@ -3,7 +3,7 @@ from backend.observability import stage, submit, mark
 from backend.search.matching.embedding_cache import CachedJobEmbeddings
 from backend.search.ingestion.collection_cache import CollectionCache
 from backend.search.ingestion import board_cooldown, ingestion_log
-from backend import models
+from backend import api_keys, models
 from backend.paths import JOB_EMBEDDING_CACHE_DIR
 from backend.search.matching.embedding_text import job_embedding_text
 import os
@@ -629,7 +629,7 @@ def _fetch_job_vacancies_uncached(
                 return rows
             # Adzuna's API: limited calls per search, one country per call.
             if stream.board == "adzuna":
-                missing = not (os.getenv("ADZUNA_APP_ID") and os.getenv("ADZUNA_APP_KEY"))
+                missing = not (api_keys.get("ADZUNA_APP_ID") and api_keys.get("ADZUNA_APP_KEY"))
                 # Adzuna searches one country index; None means the country is unknown or uncovered.
                 country = (
                     None

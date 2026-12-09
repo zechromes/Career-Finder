@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from fastapi.responses import FileResponse
 from backend.paths import PROJECT_ROOT
 from backend.schemas.resume import ResumeProfile
+from backend import owners
 
 # Each saved profile is data/profiles/<id>.json, plus a data/profiles/<id>/ folder for its
 # files (resume.pdf, resume_context.txt, cached evaluations).
@@ -40,9 +41,9 @@ def read_profile(profile_id: str):
         if not path.is_file():
             raise HTTPException(404, "Profile not found.")
         # Parse through the schema so older files get defaults for fields added later.
-        return SavedProfile.model_validate_json(
-            path.read_text(encoding="utf-8")
-        ).model_dump()
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        # The owner hash is kept for access checks; response models leave it out.
+        return dict(SavedProfile.model_validate(raw).model_dump(), owner=raw.get("owner"))
 
 # Atomically replace profile metadata and refresh the saved resume context when available.
 def write_profile(data):
@@ -67,7 +68,11 @@ def write_profile(data):
 def list_profiles():
     with LOCK:
         return sorted(
-            [read_profile(path.stem) for path in PROFILES_DIR.glob("*.json")],
+            [
+                profile
+                for profile in map(read_profile, (p.stem for p in PROFILES_DIR.glob("*.json")))
+                if owners.allowed(profile["owner"])
+            ],
             key=lambda item: item["updated_at"],
             reverse=True,
         )
@@ -82,6 +87,7 @@ def create_profile(body: SavedProfileInput):
         data = dict(
             body.model_dump(),
             id=profile_id,
+            owner=owners.current(),
             created_at=now,
             updated_at=now,
             resume_available=False,
@@ -92,6 +98,9 @@ def create_profile(body: SavedProfileInput):
             # Protect the source run while copying its PDF and linking the saved profile.
             # Run deletion using this lock must wait until that work has finished.
             with runs.RUNS_LOCK:
+                # Only the browser that owns the search may copy its resume.
+                if not owners.allowed(runs.RUNS.get(body.source_run_id, {}).get("owner")):
+                    raise HTTPException(404, owners.NOT_AVAILABLE)
                 # Saving is the other point where an upload is written to disk.
                 runs.commit_upload(body.source_run_id)
                 # The profile needs the original PDF; refuse rather than save it without one.
@@ -151,6 +160,7 @@ def update_profile(profile_id: str, body: SavedProfileInput):
                 source_run_id=previous.get("source_run_id"),
                 resume_available=previous["resume_available"],
                 id=profile_id,
+                owner=previous["owner"],
                 created_at=previous["created_at"],
                 updated_at=time.time(),
             )

@@ -463,7 +463,8 @@ def generation_stage(body: GenerationRequest):
 
     chosen = list(dict.fromkeys(body.providers))
     with _latency() as latency, ThreadPoolExecutor(max_workers=len(chosen)) as pool:
-        results = list(pool.map(run, chosen))
+        # submit copies the context, so each provider uses this browser's API keys.
+        results = [future.result() for future in [observability.submit(pool, run, p) for p in chosen]]
     return dict(
         models=[
             dict(

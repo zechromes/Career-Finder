@@ -47,16 +47,16 @@ const contactItems = computed(() =>
       <h4 :class="sectionHeading">Professional Summary</h4>
       <ul
         v-if="resume.profile_points?.length"
-        class="mt-1.5 list-[square] space-y-0.5 pl-5 text-sm leading-6"
+        class="mt-1.5 list-[square] space-y-0.5 pl-5 text-sm leading-snug"
       >
         <li v-for="point in resume.profile_points" :key="point">{{ point }}</li>
       </ul>
-      <p v-else class="mt-1.5 text-sm leading-6">{{ resume.summary }}</p>
+      <p v-else class="mt-1.5 text-sm leading-snug">{{ resume.summary }}</p>
     </template>
     <template v-for="(block, blockIndex) in blocks" :key="blockIndex">
       <template v-if="block === 'skills'">
         <h4 :class="sectionHeading">Technical Skills</h4>
-        <p class="mt-1.5 text-sm leading-6">{{ (resume.skills || []).join(', ') }}</p>
+        <p class="mt-1.5 text-sm leading-snug">{{ (resume.skills || []).join(', ') }}</p>
       </template>
       <template v-else>
         <h4 :class="sectionHeading">{{ block.title }}</h4>
@@ -72,7 +72,7 @@ const contactItems = computed(() =>
           </p>
           <ul
             v-if="entry.bullets?.length"
-            class="mt-1 list-[square] space-y-0.5 pl-5 text-sm leading-6"
+            class="mt-1 list-[square] space-y-0.5 pl-5 text-sm leading-snug"
           >
             <li v-for="bullet in entry.bullets" :key="bullet">{{ bullet }}</li>
           </ul>

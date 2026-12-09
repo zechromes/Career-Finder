@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 import tiktoken
 
-from backend import app as web, runs
+from backend import app as web, operator_access, runs
 from backend.profiles import extraction, structured_upload, upload
 from backend.schemas.resume import ResumeProfile
 from backend.search.ingestion import collection, ingestion_log
@@ -51,7 +51,13 @@ class PlaygroundTests(unittest.TestCase):
             patcher = patch.object(runs, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.client = TestClient(web.app)
+        # The playground is operator-only; these requests carry the operator token.
+        patcher = patch.dict("os.environ", {"ADMIN_TOKEN": "synthetic-operator-token"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = TestClient(
+            web.app, headers={operator_access.HEADER: "synthetic-operator-token"}
+        )
 
     def test_upload_returns_profile_and_check_without_a_run(self):
         profile = ResumeProfile(

@@ -43,8 +43,32 @@ independently. An [animated flowchart](images/application-workflow-flowchart.htm
 The backend must run as **one Uvicorn worker**: active runs, locks and cancellation
 flags live in process memory. Work is still concurrent inside that process (thread
 pools for collection and provider calls). POST and PUT requests are limited to 30
-per minute per client address (HTTP 429). There are no user accounts: saved profiles
-are server-wide and run URLs act as private capabilities.
+per minute per client address (HTTP 429). There are no user accounts. Instead each
+browser gets a random `career_owner` cookie (HttpOnly, SameSite=Lax, Secure over HTTPS)
+from `backend/owners.py`. Runs and saved profiles store its SHA-256 hash, and one
+middleware returns 404 for any `/api/runs|searches/{id}` or `/api/profiles/{id}` path
+owned by another browser; `GET /api/profiles` lists only the caller's profiles.
+Background autosave acts as the run's owner. Data saved before ownership existed has
+no owner and is hidden unless `CAREER_SINGLE_USER=1` (local single-person installs
+only). Behind a TLS proxy, start Uvicorn with `--proxy-headers` so the cookie is Secure.
+
+API keys belong to the browser, not the server. Settings verifies a key
+(`POST /api/settings/keys/{provider}/verify`, nothing saved) and stores it AES-GCM
+encrypted in IndexedDB under a non-extractable key (`frontend/src/utils/keyVault.ts`).
+`api()` sends every key as an `X-Key-<VARIABLE>` header (underscores as hyphens);
+`backend/api_keys.py` middleware puts them in a context variable that `models.py` and
+the paid boards read, falling back to `.env`. Worker threads start in a copy of the
+request context (`copy_context().run`, `observability.submit`), so a search keeps its
+browser's keys in memory until it finishes. The model availability cache is keyed by
+provider and a key fingerprint. The served page sends a strict Content Security Policy
+(`backend/pages.py`) that allows the inline theme script only by hash, since any script
+on the page could decrypt the keys.
+
+Cache settings (`/api/settings/cache*`) and the playground (`/api/playground*`) are
+operator-only (`backend/operator_access.py`): one middleware returns 403 unless the
+request's `X-Key-ADMIN-TOKEN` header matches `ADMIN_TOKEN` (constant-time) or
+`CAREER_SINGLE_USER=1`. With no `ADMIN_TOKEN` set they are closed. The operator enters
+the token under Settings → Cache; the browser keeps it in the key vault.
 
 ## 1. Upload and profile extraction
 

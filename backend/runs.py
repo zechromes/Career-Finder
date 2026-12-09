@@ -102,6 +102,7 @@ def snapshot(run_id):
         if run_id not in RUNS:
             raise HTTPException(404, "Run not found.")
         data = copy.deepcopy(RUNS[run_id])
+        data.pop("owner", None)  # Access control only; not part of the snapshot.
         data["runId"] = run_id
         data["phases"] = phases_for(data)
         data["worker_active"] = run_id in ACTIVE_WORKERS

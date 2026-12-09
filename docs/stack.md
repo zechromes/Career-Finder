@@ -21,7 +21,7 @@ is in [Architecture.md](Architecture.md), and the history behind the choices is 
 | Job collection | python-jobspy (LinkedIn, Indeed), direct SEEK collection, BeautifulSoup; optional SerpApi (Google Jobs) and Adzuna | JobSpy needs no account or API key (it replaced the paid Apify collector). JobSpy doesn't cover SEEK, so SEEK has its own rate-limited collector. LinkedIn descriptions are fetched by the app itself with a 2 s gap because JobSpy's back-to-back requests drew HTTP 429s. BeautifulSoup parses those SEEK and LinkedIn pages. SerpApi is paid per page and Adzuna needs registration, so both are opt-in. |
 | Excel export | pandas, openpyxl | Results export to `.xlsx` for use outside the app. |
 | Tracing (optional) | LangSmith | Stage timings and token counts for debugging latency and cost. Counts only: prompts, resumes and postings are never sent. Off by default. |
-| Config | python-dotenv, `.env` (see `.env.example`); model API keys on the Settings page | `.env` holds non-secret tuning (model IDs, limits, caches). Model API keys are entered in Settings, verified with the provider before saving, and stored in `data/api_keys.json`. |
+| Config | python-dotenv, `.env` (see `.env.example`); model API keys on the Settings page | `.env` holds non-secret tuning (model IDs, limits, caches). Model API keys are entered in Settings, verified with the provider, and stored encrypted in the browser (IndexedDB). They are sent per request as `X-Key-*` headers and never stored on the server; `.env` keys are the fallback. |
 
 ## Models
 

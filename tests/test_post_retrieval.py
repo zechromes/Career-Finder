@@ -9,7 +9,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
-from backend import app as web, runs
+from backend import app as web, operator_access, runs
 from backend.schemas.resume import ResumeProfile
 from backend.search.matching import post_retrieval as post
 from backend.search.matching.post_retrieval import funnel, seniority_multiplier
@@ -173,7 +173,11 @@ class PostRetrievalEndpointTests(unittest.TestCase):
             patcher = patch.object(runs, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.client = TestClient(web.app)
+        # The playground is operator-only; these requests carry the operator token.
+        patcher = patch.dict("os.environ", {"ADMIN_TOKEN": "synthetic-operator-token"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = TestClient(web.app, headers={operator_access.HEADER: "synthetic-operator-token"})
 
     def job(self, title):
         return dict(title=title, company="Example Co", location="Sydney NSW", board="seek",

@@ -168,24 +168,21 @@ let profiles: SavedProfile[] = JSON.parse(localStorage.getItem('career-demo-prof
 function persistProfiles() {
   localStorage.setItem('career-demo-profiles', JSON.stringify(profiles))
 }
-const apiKeys: {
-  provider: string
-  label: string
-  source: string | null
-  needs_app_id: boolean
-  hint: string
-}[] = [
-  { provider: 'openai', label: 'OpenAI GPT', source: null, needs_app_id: false, hint: '' },
-  { provider: 'anthropic', label: 'Anthropic Claude', source: null, needs_app_id: false, hint: '' },
-  { provider: 'google', label: 'Google Gemini', source: null, needs_app_id: false, hint: '' },
-  {
-    provider: 'serpapi',
-    label: 'SerpApi (Google Jobs board)',
-    source: null,
-    needs_app_id: false,
-    hint: '',
-  },
-  { provider: 'adzuna', label: 'Adzuna (job board)', source: null, needs_app_id: true, hint: '' },
+const apiKey = (provider: string, label: string, variables: string[]) => ({
+  provider,
+  label,
+  source: null,
+  needs_app_id: variables.length === 2,
+  hint: '',
+  variables,
+})
+// The server only reports .env keys; keys saved in Settings stay in the browser.
+const apiKeys = [
+  apiKey('openai', 'OpenAI GPT', ['OPENAI_API_KEY']),
+  apiKey('anthropic', 'Anthropic Claude', ['ANTHROPIC_API_KEY']),
+  apiKey('google', 'Google Gemini', ['GOOGLE_API_KEY']),
+  apiKey('serpapi', 'SerpApi (Google Jobs board)', ['SERPAPI_API_KEY']),
+  apiKey('adzuna', 'Adzuna (job board)', ['ADZUNA_APP_ID', 'ADZUNA_APP_KEY']),
 ]
 const caches = [
   { name: 'job_descriptions', label: 'Job descriptions', files: 42, bytes: 1_200_000 },
@@ -195,6 +192,18 @@ function clearCaches(name: string) {
   for (const item of caches)
     if (!name || item.name === name) Object.assign(item, { files: 0, bytes: 0 })
   return HttpResponse.json(caches)
+}
+// The 'operator-locked' scenario acts like a hosted server: caches need the operator token.
+function locked(request: Request) {
+  if (
+    scenario() !== 'operator-locked' ||
+    request.headers.get('x-key-admin-token') === 'mock-operator-token'
+  )
+    return null
+  return HttpResponse.json(
+    { detail: 'Operator access is required: enter the operator token in Settings → Cache.' },
+    { status: 403 },
+  )
 }
 export const handlers = [
   ...playgroundHandlers,
@@ -300,19 +309,13 @@ export const handlers = [
   }),
   http.get('/api/config', () => HttpResponse.json({ evaluation_provider: 'claude' })),
   http.get('/api/settings/keys', () => HttpResponse.json(apiKeys)),
-  http.put('/api/settings/keys/:provider', ({ params }) => {
-    const item = apiKeys.find((key) => key.provider === params.provider)
-    if (item) Object.assign(item, { source: 'settings', hint: '…mock' })
-    return HttpResponse.json(apiKeys)
-  }),
-  http.delete('/api/settings/keys/:provider', ({ params }) => {
-    const item = apiKeys.find((key) => key.provider === params.provider)
-    if (item) Object.assign(item, { source: null, hint: '' })
-    return HttpResponse.json(apiKeys)
-  }),
-  http.get('/api/settings/cache', () => HttpResponse.json(caches)),
-  http.delete('/api/settings/cache', () => clearCaches('')),
-  http.delete('/api/settings/cache/:name', ({ params }) => clearCaches(String(params.name))),
+  http.post('/api/settings/keys/:provider/verify', () => new HttpResponse(null, { status: 204 })),
+  http.get('/api/settings/cache', ({ request }) => locked(request) || HttpResponse.json(caches)),
+  http.delete('/api/settings/cache', ({ request }) => locked(request) || clearCaches('')),
+  http.delete(
+    '/api/settings/cache/:name',
+    ({ request, params }) => locked(request) || clearCaches(String(params.name)),
+  ),
   http.get('/api/models/resume', () =>
     HttpResponse.json([
       { value: 'openai', label: 'gpt-4o-mini' },

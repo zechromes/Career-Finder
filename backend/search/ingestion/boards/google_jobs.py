@@ -1,11 +1,11 @@
 """Google Jobs through SerpApi: one paid search per page of up to 10 postings."""
 
 import json
-import os
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
+from backend import api_keys
 from backend.search.ingestion.board_cooldown import RateLimitNotice
 
 
@@ -64,7 +64,7 @@ def resolve_location(location, country="", timeout=15):
 
 def search_page(query, location="", token="", country="", timeout=30):
     """Return (jobs, next_page_token); an empty token means there are no more pages."""
-    key = os.getenv("SERPAPI_API_KEY")
+    key = api_keys.get("SERPAPI_API_KEY")
     if not key:
         raise GoogleJobsError(
             "Google Jobs needs a SerpApi key in Settings (or SERPAPI_API_KEY in .env); other sources can continue."

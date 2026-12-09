@@ -3,6 +3,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../stores/pipeline'
+import { loadKeys, removeKeys, saveKeys } from '../utils/keyVault'
 import type { components } from '../types/api'
 
 const route = useRoute()
@@ -16,6 +17,7 @@ const menu = [
 type KeyStatus = components['schemas']['ApiKeyStatus']
 type CacheStatus = components['schemas']['CacheStatus']
 const keys = ref<KeyStatus[]>([])
+const browserKeys = ref<Record<string, string>>({})
 const drafts = reactive<Record<string, string>>({})
 const appIds = reactive<Record<string, string>>({})
 const caches = ref<CacheStatus[]>([])
@@ -24,17 +26,64 @@ const cacheMessage = ref<{ text: string; ok: boolean } | null>(null)
 const busy = ref('')
 const messages = reactive<Record<string, { text: string; ok: boolean }>>({})
 const loadError = ref('')
+// Caches are operator-only: locked until this browser holds the server's ADMIN_TOKEN.
+const cacheLocked = ref(false)
+const operatorToken = ref('')
+const unlocking = ref(false)
+
+// Load caches separately, so a visitor's locked cache section doesn't hide the keys section.
+async function loadCaches() {
+  try {
+    caches.value = await api<CacheStatus[]>('/api/settings/cache')
+    cacheLocked.value = false
+    return true
+  } catch (cause) {
+    if ((cause as Error & { status?: number }).status !== 403) throw cause
+    cacheLocked.value = true
+    return false
+  }
+}
 
 onMounted(async () => {
   try {
-    ;[keys.value, caches.value] = await Promise.all([
+    ;[keys.value, browserKeys.value] = await Promise.all([
       api<KeyStatus[]>('/api/settings/keys'),
-      api<CacheStatus[]>('/api/settings/cache'),
+      loadKeys(),
     ])
+    await loadCaches()
   } catch (cause) {
     loadError.value = (cause as Error).message
   }
 })
+
+// Keep the operator token with the API keys (sent as X-Key-ADMIN-TOKEN), then try again.
+async function unlock() {
+  unlocking.value = true
+  cacheMessage.value = null
+  try {
+    await saveKeys({ ADMIN_TOKEN: operatorToken.value.trim() })
+    if (await loadCaches()) {
+      operatorToken.value = ''
+      cacheMessage.value = { text: 'Operator access unlocked in this browser.', ok: true }
+    } else {
+      await removeKeys(['ADMIN_TOKEN'])
+      cacheMessage.value = { text: 'That operator token was not accepted.', ok: false }
+    }
+  } catch (cause) {
+    cacheMessage.value = { text: (cause as Error).message, ok: false }
+  } finally {
+    browserKeys.value = await loadKeys()
+    unlocking.value = false
+  }
+}
+
+async function forgetOperatorToken() {
+  await removeKeys(['ADMIN_TOKEN'])
+  browserKeys.value = await loadKeys()
+  caches.value = []
+  cacheLocked.value = true
+  cacheMessage.value = { text: 'Operator token removed from this browser.', ok: true }
+}
 
 async function clearCache(name: string) {
   clearing.value = name || 'all'
@@ -57,21 +106,37 @@ function size(bytes: number) {
   return `${(bytes / 1024 ** 2).toFixed(1)} MB`
 }
 
-async function send(provider: string, method: 'PUT' | 'DELETE') {
+// The server only checks a key; it is stored encrypted in this browser, never on the server.
+async function send(item: KeyStatus, action: 'save' | 'remove') {
+  const provider = item.provider
   busy.value = provider
   delete messages[provider]
   try {
-    keys.value = await api<KeyStatus[]>(`/api/settings/keys/${provider}`, {
-      method,
-      ...(method === 'PUT' && {
+    if (action === 'save') {
+      const key = drafts[provider]?.trim() || ''
+      const appId = appIds[provider]?.trim() || ''
+      await api(`/api/settings/keys/${provider}/verify`, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: drafts[provider] || '', app_id: appIds[provider] || '' }),
-      }),
-    })
-    drafts[provider] = ''
-    appIds[provider] = ''
+        body: JSON.stringify({ api_key: key, app_id: appId }),
+      })
+      // Variables are in the server's order: Adzuna's app ID first, then its key.
+      await saveKeys(
+        Object.fromEntries(
+          item.variables.map((name, i) => [name, i === item.variables.length - 1 ? key : appId]),
+        ),
+      )
+      drafts[provider] = ''
+      appIds[provider] = ''
+    } else {
+      await removeKeys(item.variables)
+    }
+    browserKeys.value = await loadKeys()
     messages[provider] = {
-      text: method === 'PUT' ? 'Key verified and saved.' : 'Saved key removed.',
+      text:
+        action === 'save'
+          ? 'Key verified and saved in this browser.'
+          : 'Key removed from this browser.',
       ok: true,
     }
   } catch (cause) {
@@ -81,9 +146,17 @@ async function send(provider: string, method: 'PUT' | 'DELETE') {
   }
 }
 
+// Last variable is the secret key itself (Adzuna's first is its app ID).
+function browserKey(item: KeyStatus) {
+  return item.variables.every((name) => browserKeys.value[name])
+    ? browserKeys.value[item.variables[item.variables.length - 1]]
+    : ''
+}
+
 function sourceText(item: KeyStatus) {
-  if (item.source === 'settings') return `Saved here ${item.hint}`
-  if (item.source === 'env') return `From .env ${item.hint}`
+  const key = browserKey(item)
+  if (key) return `Saved in this browser${key.length >= 12 ? ` …${key.slice(-4)}` : ''}`
+  if (item.source === 'env') return `From server .env ${item.hint}`
   return 'Not set'
 }
 </script>
@@ -118,22 +191,23 @@ function sourceText(item: KeyStatus) {
         <h2 id="byok-title" class="text-2xl font-bold">Bring your own keys</h2>
         <p class="text-slate-600 dark:text-slate-300">
           Keys for the model providers and the paid job boards. Each key is checked with its
-          provider before it is saved, and saved keys take priority over <code>.env</code>. Keys
-          stay on this computer.
+          provider, then saved encrypted in this browser only. It is sent with your requests and
+          never stored on the server. Your keys take priority over the server's <code>.env</code>.
         </p>
         <form
           v-for="item in keys"
           :key="item.provider"
           class="panel space-y-4"
           :aria-labelledby="`key-${item.provider}-title`"
-          @submit.prevent="send(item.provider, 'PUT')"
+          @submit.prevent="send(item, 'save')"
         >
           <div class="flex flex-wrap items-center justify-between gap-3">
             <h3 :id="`key-${item.provider}-title`" class="text-xl font-bold">{{ item.label }}</h3>
             <span
               class="chip"
               :class="{
-                'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300': !item.source,
+                'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300':
+                  !item.source && !browserKey(item),
               }"
             >
               {{ sourceText(item) }}
@@ -148,7 +222,7 @@ function sourceText(item: KeyStatus) {
               spellcheck="false"
               class="field w-full"
               :placeholder="
-                item.source ? 'Enter with a new key to replace it' : 'Paste your app ID'
+                browserKey(item) ? 'Enter with a new key to replace it' : 'Paste your app ID'
               "
             />
           </template>
@@ -161,7 +235,7 @@ function sourceText(item: KeyStatus) {
               autocomplete="off"
               spellcheck="false"
               class="field min-w-0 flex-1"
-              :placeholder="item.source ? 'Enter a new key to replace it' : 'Paste your key'"
+              :placeholder="browserKey(item) ? 'Enter a new key to replace it' : 'Paste your key'"
             />
             <button
               class="btn-primary"
@@ -175,11 +249,11 @@ function sourceText(item: KeyStatus) {
               {{ busy === item.provider ? 'Verifying…' : 'Verify & save' }}
             </button>
             <button
-              v-if="item.source === 'settings'"
+              v-if="browserKey(item)"
               type="button"
               class="btn-secondary"
               :disabled="busy !== ''"
-              @click="send(item.provider, 'DELETE')"
+              @click="send(item, 'remove')"
             >
               Remove
             </button>
@@ -202,6 +276,7 @@ function sourceText(item: KeyStatus) {
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 id="cache-title" class="text-2xl font-bold">Cache</h2>
           <button
+            v-if="!cacheLocked"
             type="button"
             class="btn-secondary"
             :disabled="clearing !== '' || caches.every((item) => !item.files)"
@@ -216,7 +291,39 @@ function sourceText(item: KeyStatus) {
           rebuilt on the next search, which may then take longer and make more paid calls. Profiles
           and saved searches are not affected.
         </p>
-        <ul class="divide-y divide-slate-200 dark:divide-slate-700">
+        <form v-if="cacheLocked" class="space-y-3" @submit.prevent="unlock">
+          <p class="text-slate-600 dark:text-slate-300">
+            Caches and the pipeline playground are for the server's operator. Enter the operator
+            token (<code>ADMIN_TOKEN</code> on the server) to unlock them in this browser.
+          </p>
+          <label for="operator-token" class="field-label">Operator token</label>
+          <div class="flex flex-wrap gap-3">
+            <input
+              id="operator-token"
+              v-model="operatorToken"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              class="field min-w-0 flex-1"
+            />
+            <button
+              class="btn-primary"
+              :disabled="unlocking || !operatorToken.trim()"
+              :aria-busy="unlocking"
+            >
+              {{ unlocking ? 'Checking…' : 'Unlock' }}
+            </button>
+          </div>
+        </form>
+        <button
+          v-else-if="browserKeys.ADMIN_TOKEN"
+          type="button"
+          class="btn-secondary"
+          @click="forgetOperatorToken"
+        >
+          Forget operator token
+        </button>
+        <ul v-if="!cacheLocked" class="divide-y divide-slate-200 dark:divide-slate-700">
           <li
             v-for="item in caches"
             :key="item.name"

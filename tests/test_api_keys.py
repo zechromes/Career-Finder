@@ -1,113 +1,153 @@
-"""Settings-page API keys: validation, override of .env, masking; no network calls."""
+"""Browser-held API keys: verification, per-request use, no server storage; no network calls."""
 
 import io
-import json
 import os
-import stat
+import threading
 import unittest
-from pathlib import Path
-from tempfile import TemporaryDirectory
+from contextvars import copy_context
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from backend import api_keys
+from backend import api_keys, models
 from backend.app import app
+from backend.evaluation import providers
+from backend.evaluation.runtime import EvaluationFailure
 
 FAKE = "sk-synthetic-test-key-1234"
+OTHER = "sk-synthetic-other-key-9999"
 
 
 def rejected(*_args, **_kwargs):
     raise HTTPError("https://example.test", 401, "Unauthorized", {}, io.BytesIO())
 
 
-class ApiKeySettingsTest(unittest.TestCase):
+def echo_app():
+    """A tiny app that reports which key the middleware made available."""
+    probe = FastAPI()
+    probe.middleware("http")(api_keys.middleware)
+
+    @probe.get("/key")
+    def key():
+        return {"key": api_keys.get("OPENAI_API_KEY")}
+
+    return TestClient(probe)
+
+
+class ApiKeyTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = TemporaryDirectory()
-        self.file = Path(self.tmp.name) / "api_keys.json"
-        self.env = patch.dict(os.environ, {"OPENAI_API_KEY": "sk-from-dotenv-0000"})
-        self.env.start()
-        patch.object(api_keys, "API_KEYS_FILE", self.file).start()
-        patch.object(api_keys, "load_dotenv", lambda: None).start()
-        patch.object(api_keys, "_forget_checks", lambda: None).start()
-        os.environ.pop("ANTHROPIC_API_KEY", None)
-        for variable in ("GOOGLE_API_KEY", "SERPAPI_API_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY"):
+        env = patch.dict(os.environ, {"OPENAI_API_KEY": "sk-from-dotenv-0000"})
+        env.start()
+        self.addCleanup(env.stop)
+        for variable in api_keys.VARIABLES[1:]:
             os.environ.pop(variable, None)
-        api_keys.load()
         self.client = TestClient(app)
 
-    def tearDown(self):
-        patch.stopall()
-        self.env.stop()
-        self.tmp.cleanup()
-
-    def test_valid_key_is_saved_privately_and_overrides_env(self):
+    def test_valid_key_is_verified_but_never_stored(self):
         with patch.object(api_keys, "urlopen", MagicMock()):
-            response = self.client.put(
-                "/api/settings/keys/openai", json={"api_key": FAKE}
+            response = self.client.post(
+                "/api/settings/keys/openai/verify", json={"api_key": FAKE}
             )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(os.environ["OPENAI_API_KEY"], FAKE)
-        self.assertEqual(json.loads(self.file.read_text()), {"openai": FAKE})
-        self.assertEqual(stat.S_IMODE(self.file.stat().st_mode), 0o600)
-        openai = response.json()[0]
-        self.assertEqual((openai["source"], openai["hint"]), ("settings", "…1234"))
-        self.assertNotIn(FAKE, response.text)
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(os.environ["OPENAI_API_KEY"], "sk-from-dotenv-0000")
+        self.assertNotIn(FAKE, self.client.get("/api/settings/keys").text)
 
-    def test_rejected_key_is_not_saved(self):
+    def test_rejected_key_fails_verification(self):
         with patch.object(api_keys, "urlopen", rejected):
-            response = self.client.put(
-                "/api/settings/keys/anthropic", json={"api_key": FAKE}
+            response = self.client.post(
+                "/api/settings/keys/anthropic/verify", json={"api_key": FAKE}
             )
         self.assertEqual(response.status_code, 422)
-        self.assertFalse(self.file.exists())
-        self.assertNotIn("ANTHROPIC_API_KEY", os.environ)
 
-    def test_removing_saved_key_restores_env_fallback(self):
-        with patch.object(api_keys, "urlopen", MagicMock()):
-            self.client.put("/api/settings/keys/openai", json={"api_key": FAKE})
-        statuses = self.client.delete("/api/settings/keys/openai").json()
-        self.assertEqual(os.environ["OPENAI_API_KEY"], "sk-from-dotenv-0000")
-        self.assertEqual(statuses[0]["source"], "env")
-        self.assertIsNone(statuses[1]["source"])
-
-    def test_saved_keys_apply_at_startup(self):
-        self.file.write_text(json.dumps({"google": FAKE}))
-        api_keys.load()
-        self.assertEqual(os.environ["GOOGLE_API_KEY"], FAKE)
-
-    def test_adzuna_needs_app_id_and_saves_both_values(self):
-        missing = self.client.put("/api/settings/keys/adzuna", json={"api_key": FAKE})
+    def test_adzuna_needs_app_id(self):
+        missing = self.client.post("/api/settings/keys/adzuna/verify", json={"api_key": FAKE})
         self.assertEqual(missing.status_code, 422)
         check = MagicMock()
         with patch.object(api_keys, "urlopen", check):
-            response = self.client.put(
-                "/api/settings/keys/adzuna",
+            response = self.client.post(
+                "/api/settings/keys/adzuna/verify",
                 json={"api_key": FAKE, "app_id": "synthetic-app"},
             )
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 204)
         self.assertIn("app_id=synthetic-app", check.call_args.args[0].full_url)
-        self.assertEqual(
-            (os.environ["ADZUNA_APP_ID"], os.environ["ADZUNA_APP_KEY"]),
-            ("synthetic-app", FAKE),
-        )
-        adzuna = {item["provider"]: item for item in response.json()}["adzuna"]
-        self.assertEqual((adzuna["source"], adzuna["needs_app_id"]), ("settings", True))
-        self.assertNotIn(FAKE, response.text)
-        self.client.delete("/api/settings/keys/adzuna")
-        self.assertNotIn("ADZUNA_APP_ID", os.environ)
-        self.assertNotIn("ADZUNA_APP_KEY", os.environ)
 
-    def test_saved_adzuna_and_serpapi_keys_apply_at_startup(self):
-        self.file.write_text(
-            json.dumps({"serpapi": FAKE, "adzuna": ["synthetic-app", FAKE]})
+    def test_status_reports_only_env_keys_masked(self):
+        statuses = {item["provider"]: item for item in self.client.get("/api/settings/keys").json()}
+        self.assertEqual((statuses["openai"]["source"], statuses["openai"]["hint"]), ("env", "…0000"))
+        self.assertIsNone(statuses["anthropic"]["source"])
+        self.assertTrue(statuses["adzuna"]["needs_app_id"])
+
+    def test_old_save_and_remove_routes_are_gone(self):
+        self.assertEqual(
+            self.client.put("/api/settings/keys/openai", json={"api_key": FAKE}).status_code, 404
         )
-        api_keys.load()
-        self.assertEqual(os.environ["SERPAPI_API_KEY"], FAKE)
-        self.assertEqual(os.environ["ADZUNA_APP_ID"], "synthetic-app")
+        self.assertEqual(self.client.delete("/api/settings/keys/openai").status_code, 404)
 
     def test_unknown_provider_is_rejected(self):
-        response = self.client.put("/api/settings/keys/other", json={"api_key": FAKE})
+        response = self.client.post("/api/settings/keys/other/verify", json={"api_key": FAKE})
         self.assertEqual(response.status_code, 422)
+
+    def test_request_header_overrides_env_for_that_request_only(self):
+        probe = echo_app()
+        header = {api_keys.header("OPENAI_API_KEY"): FAKE}
+        self.assertEqual(api_keys.header("OPENAI_API_KEY"), "x-key-openai-api-key")
+        self.assertEqual(probe.get("/key", headers=header).json()["key"], FAKE)
+        # The next request without a header falls back to .env, not the previous browser.
+        self.assertEqual(probe.get("/key").json()["key"], "sk-from-dotenv-0000")
+        oversized = {api_keys.header("OPENAI_API_KEY"): "x" * 501}
+        self.assertEqual(probe.get("/key", headers=oversized).json()["key"], "sk-from-dotenv-0000")
+
+    def test_clients_and_worker_threads_use_the_request_key(self):
+        reset = api_keys._KEYS.set({"OPENAI_API_KEY": FAKE})
+        self.addCleanup(api_keys._KEYS.reset, reset)
+        with patch("langchain_openai.ChatOpenAI") as chat:
+            models.evaluation_llm("gpt")
+        self.assertEqual(chat.call_args.kwargs["api_key"], FAKE)
+        # Workers start in a copy of the request context, as the search service does.
+        seen = []
+        worker = threading.Thread(
+            target=copy_context().run, args=(lambda: seen.append(api_keys.get("OPENAI_API_KEY")),)
+        )
+        worker.start()
+        worker.join()
+        self.assertEqual(seen, [FAKE])
+
+    def test_availability_is_cached_per_key(self):
+        providers._AVAILABILITY.clear()
+        self.addCleanup(providers._AVAILABILITY.clear)
+        env = patch.dict(os.environ, {"CAREER_EVALUATION_PREFLIGHT": "true"})
+        env.start()
+        self.addCleanup(env.stop)
+        failure = EvaluationFailure("credentials", "Rejected.")
+        reset = api_keys._KEYS.set({"OPENAI_API_KEY": FAKE})
+        providers.mark_unavailable("gpt", failure)
+        api_keys._KEYS.reset(reset)
+        # Another browser's key is checked afresh instead of inheriting the failure.
+        reset = api_keys._KEYS.set({"OPENAI_API_KEY": OTHER})
+        self.addCleanup(api_keys._KEYS.reset, reset)
+        with patch.object(providers, "create_evaluation_llm") as llm:
+            self.assertIsNone(providers.check_availability("gpt"))
+        llm.assert_called_once()
+        self.assertNotIn(FAKE, repr(providers._AVAILABILITY))
+
+    def test_page_policy_allows_only_its_own_inline_script(self):
+        import base64
+        import hashlib
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from backend import pages
+
+        script = "document.documentElement.classList.add('dark')"
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "index.html").write_text(
+                f"<html><head><script>{script}</script></head></html>"
+            )
+            with patch.object(pages, "DIST_DIR", Path(directory)):
+                policy = self.client.get("/").headers["content-security-policy"]
+        digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+        self.assertIn(f"script-src 'self' 'sha256-{digest}'", policy)
+        self.assertIn("connect-src 'self'", policy)
+        self.assertNotIn("unsafe-eval", policy)
 
 
 if __name__ == "__main__":

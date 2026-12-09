@@ -2,10 +2,14 @@
 import { computed, onScopeDispose, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type { Run, Profile, Preferences, ModelOption } from '../types/domain'
+import { keyHeaders } from '../utils/keyVault'
 
 // Decode API responses and turn failed HTTP requests into actionable errors.
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init)
+  // Every request carries this browser's API keys; the server uses them and never stores them.
+  const headers = new Headers(init?.headers)
+  for (const [name, value] of Object.entries(await keyHeaders())) headers.set(name, value)
+  const response = await fetch(path, { ...init, headers })
   const data = await response.json().catch(() => ({}))
   if (!response.ok) {
     const detail = Array.isArray(data.detail)

@@ -447,7 +447,7 @@ class WebContractTests(unittest.TestCase):
         self.assertEqual(response.status_code, 202, response.text)
         self.assertIn("Edited", runs.RUN_CONTEXTS["test"])
         self.assertIn("Engineer at Example", (path / "resume_context.txt").read_text())
-        options = self.worker.call_args.kwargs["args"][3]
+        options = self.worker.call_args.kwargs["args"][-1]
         self.assertEqual(options["work_type"], "hybrid")
         self.assertEqual(options["exclusions"], ["Agency"])
         self.assertEqual(options["evaluation_model"], "gpt")
@@ -467,7 +467,7 @@ class WebContractTests(unittest.TestCase):
         # Check the expected behavior: empty location searches worldwide.
         self.assertEqual(response.status_code, 202, response.text)
         self.assertEqual(
-            self.worker.call_args.kwargs["args"][3]["locations"], ["Worldwide"]
+            self.worker.call_args.kwargs["args"][-1]["locations"], ["Worldwide"]
         )
 
     def test_empty_preferences_do_not_start_worker(self):

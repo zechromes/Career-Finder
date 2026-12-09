@@ -621,7 +621,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/settings/keys/{provider}": {
+    "/api/settings/keys/{provider}/verify": {
         parameters: {
             query?: never;
             header?: never;
@@ -629,11 +629,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Save Api Key */
-        put: operations["save_api_key_api_settings_keys__provider__put"];
-        post?: never;
-        /** Remove Api Key */
-        delete: operations["remove_api_key_api_settings_keys__provider__delete"];
+        put?: never;
+        /** Verify Api Key */
+        post: operations["verify_api_key"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -814,9 +813,11 @@ export interface components {
             /** Label */
             label: string;
             /** Source */
-            source: ("settings" | "env") | null;
+            source: "env" | null;
             /** Needs App Id */
             needs_app_id: boolean;
+            /** Variables */
+            variables: string[];
             /** Hint */
             hint: string;
         };
@@ -3544,7 +3545,7 @@ export interface operations {
             };
         };
     };
-    save_api_key_api_settings_keys__provider__put: {
+    verify_api_key: {
         parameters: {
             query?: never;
             header?: never;
@@ -3560,44 +3561,11 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["ApiKeyStatus"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    remove_api_key_api_settings_keys__provider__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                provider: "openai" | "anthropic" | "google" | "serpapi" | "adzuna";
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiKeyStatus"][];
-                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

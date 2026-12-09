@@ -178,7 +178,8 @@ def evaluate_jobs(
         options = [item for item in options if item["value"] in needed]
     # A slow provider counts as available rather than delaying the search.
     executor = ThreadPoolExecutor(max_workers=3)
-    futures = [executor.submit(check_availability, item["value"]) for item in options]
+    # submit copies the context, so each check uses this search's API keys.
+    futures = [submit(executor, check_availability, item["value"]) for item in options]
     wait(futures, timeout=AVAILABILITY_CHECK_SECONDS)
     executor.shutdown(wait=False)
     checks = [future.result() if future.done() else None for future in futures]

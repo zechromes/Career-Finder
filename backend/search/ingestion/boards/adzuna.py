@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from backend import api_keys
 from backend.observability import submit
 from backend.search.ingestion.postings import (
     _description_value,
@@ -89,8 +90,8 @@ def _adzuna_page(
     """One page of Adzuna results; descriptions are Adzuna's snippet, not full text."""
     # Search terms and options, newest jobs first, at most 50 per page.
     params = {
-        "app_id": os.getenv("ADZUNA_APP_ID"),
-        "app_key": os.getenv("ADZUNA_APP_KEY"),
+        "app_id": api_keys.get("ADZUNA_APP_ID"),
+        "app_key": api_keys.get("ADZUNA_APP_KEY"),
         "results_per_page": min(max(size, 1), 50),
         "what": f"{query} remote" if remote else query,
         "content-type": "application/json",
@@ -142,8 +143,8 @@ def _fetch_adzuna_jobs(
     should_cancel=None,
 ) -> list[dict]:
     """Fetch jobs through Adzuna's JSON API without starting scraper actors."""
-    app_id = os.getenv("ADZUNA_APP_ID")
-    app_key = os.getenv("ADZUNA_APP_KEY")
+    app_id = api_keys.get("ADZUNA_APP_ID")
+    app_key = api_keys.get("ADZUNA_APP_KEY")
     if not app_id or not app_key:
         raise ValueError(
             "Set ADZUNA_APP_ID and ADZUNA_APP_KEY to use the Adzuna search provider."

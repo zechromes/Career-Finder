@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from backend import app as web, runs
+from backend import app as web, operator_access, runs
 from backend.evaluation import providers
 from backend.evaluation.runtime import EvaluationFailure
 from backend.schemas.resume import ResumeProfile
@@ -35,7 +35,11 @@ class GenerationEndpointTests(unittest.TestCase):
             patcher = patch.object(runs, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.client = TestClient(web.app)
+        # The playground is operator-only; these requests carry the operator token.
+        patcher = patch.dict("os.environ", {"ADMIN_TOKEN": "synthetic-operator-token"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = TestClient(web.app, headers={operator_access.HEADER: "synthetic-operator-token"})
 
     def body(self, providers_chosen):
         jobs = [dict(title=title, company="Example Co", location="Sydney NSW", board="seek", posted_at="",

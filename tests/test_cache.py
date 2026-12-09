@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from fastapi.testclient import TestClient
-from backend import cache, runs
+from backend import cache, operator_access, runs
 from backend.app import app
 
 
@@ -23,7 +23,11 @@ class CacheSettingsTest(unittest.TestCase):
         (root / "hyde_queries").mkdir()
         (root / "hyde_queries" / "two.json").write_text("123")
         self.root = root
-        self.client = TestClient(app)
+        # Cache settings are operator-only; these requests carry the operator token.
+        patch.dict("os.environ", {"ADMIN_TOKEN": "synthetic-operator-token"}).start()
+        self.client = TestClient(
+            app, headers={operator_access.HEADER: "synthetic-operator-token"}
+        )
 
     def tearDown(self):
         patch.stopall()

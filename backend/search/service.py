@@ -6,6 +6,7 @@ import copy
 import logging
 import time
 import uuid
+from contextvars import copy_context
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -859,9 +860,10 @@ async def start_job_search(
     )
     resume_path = runs.RUNS_DIR / run_id / "resume.pdf"
     runs.ACTIVE_WORKERS.add(run_id)
+    # Run in a copy of this request's context, so the search keeps the browser's API keys.
     worker = runs.threading.Thread(
-        target=runs.run_worker,
-        args=(run_id, execute_job_search, resume_path, options),
+        target=copy_context().run,
+        args=(runs.run_worker, run_id, execute_job_search, resume_path, options),
         daemon=True,
     )
     worker.start()
@@ -974,9 +976,11 @@ async def find_more_jobs(
         # Start the worker; if the thread cannot start, undo the reservation.
         runs.ACTIVE_WORKERS.add(run_id)
         runs.persist_run(run_id)
+        # Run in a copy of this request's context, so the search keeps the browser's API keys.
         worker =runs.threading.Thread(
-            target=runs.run_worker,
+            target=copy_context().run,
             args=(
+                runs.run_worker,
                 run_id,
                 execute_job_search,
                 runs.RUNS_DIR / run_id / "resume.pdf",

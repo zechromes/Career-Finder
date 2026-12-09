@@ -11,6 +11,7 @@ from backend.exports import export_jobs_excel
 from backend.cli import profile_to_context
 import backend.evaluation.service as evaluation_service
 import backend.runs as runs
+import backend.owners as owners
 import backend.profiles.storage as storage
 
 
@@ -44,11 +45,12 @@ def save_completed_search_profile(run_id):
             preferences=preferences,
             source_run_id=source_id,
         )
-        saved = (
-            storage.update_profile(profile_id, body)
-            if existing
-            else storage.create_profile(body)
-        )
+        with owners.acting_as(run.get("owner")):
+            saved = (
+                storage.update_profile(profile_id, body)
+                if existing
+                else storage.create_profile(body)
+            )
         with storage.LOCK, runs.RUNS_LOCK:
             # Stop here if the user cancelled or deleted the search meanwhile.
             runs.check_running(run_id)
@@ -102,6 +104,7 @@ async def create_search_from_profile(profile_id: str, fresh: bool = False):
                     or run["id"] == saved.get("source_run_id")
                 )
                 and run["id"] not in runs.DELETING
+                and owners.allowed(run.get("owner"))
             ]
             if candidates:
                 # Prefer an actual search over an unused profile-review workspace.
@@ -175,6 +178,7 @@ async def create_search_from_profile(profile_id: str, fresh: bool = False):
     with runs.RUNS_LOCK:
         runs.RUNS[run_id] = {
             "id": run_id,
+            "owner": owners.current(),
             "created_at": time.time(),
             "status": "awaiting_search",
             "phase": 1,
