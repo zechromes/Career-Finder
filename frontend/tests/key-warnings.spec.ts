@@ -109,7 +109,7 @@ it('opens a how-to dialog for a provider from the info button beside its key fie
   api.mockImplementation(async (path: string) => (path === '/api/settings/keys' ? statuses : []))
   const showModal = vi.fn()
   HTMLDialogElement.prototype.showModal = showModal // jsdom has no modal dialogs
-  const wrapper = mount(SettingsView)
+  const wrapper = mount(SettingsView, { global: { stubs: { teleport: true } } })
   await flushPromises()
   expect(wrapper.findAll('button[aria-label^="How to get your"]')).toHaveLength(statuses.length)
   await wrapper.get('button[aria-label="How to get your adzuna key"]').trigger('click')

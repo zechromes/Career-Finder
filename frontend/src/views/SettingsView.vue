@@ -450,33 +450,36 @@ function sourceText(item: KeyStatus) {
         </p>
       </section>
     </div>
-    <dialog
-      ref="helpDialog"
-      aria-labelledby="key-help-title"
-      class="w-[calc(100%-2rem)] max-w-lg rounded-xl border border-slate-300 bg-white p-6 text-slate-900 shadow-xl dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
-    >
-      <form v-if="helpFor && keyHelp[helpFor.provider]" method="dialog">
-        <h2 id="key-help-title" class="text-xl font-bold">Get your {{ helpFor.label }} key</h2>
-        <ol class="mt-3 list-decimal space-y-2 pl-5 text-sm">
-          <li v-for="step in keyHelp[helpFor.provider].steps" :key="step">{{ step }}</li>
-        </ol>
-        <p class="mt-4 text-sm">
-          <a
-            :href="keyHelp[helpFor.provider].url"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="font-medium text-indigo-700 underline dark:text-indigo-300"
-            >Open the {{ helpFor.label }} key page<span class="sr-only"> (opens in a new tab)</span></a
-          >
-        </p>
-        <p class="mt-3 text-sm text-slate-600 dark:text-slate-300">
-          Then paste it here and choose Verify &amp; save.
-        </p>
-        <div class="mt-6 flex justify-end">
-          <button class="btn-secondary" autofocus>Close</button>
-        </div>
-      </form>
-    </dialog>
+    <!-- At body level: the page's space-y spacing would override the dialog's centering. -->
+    <Teleport to="body">
+      <dialog
+        ref="helpDialog"
+        aria-labelledby="key-help-title"
+        class="w-[calc(100%-2rem)] max-w-lg rounded-xl border border-slate-300 bg-white p-6 text-slate-900 shadow-xl dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+      >
+        <form v-if="helpFor && keyHelp[helpFor.provider]" method="dialog">
+          <h2 id="key-help-title" class="text-xl font-bold">Get your {{ helpFor.label }} key</h2>
+          <ol class="mt-3 list-decimal space-y-2 pl-5 text-sm">
+            <li v-for="step in keyHelp[helpFor.provider].steps" :key="step">{{ step }}</li>
+          </ol>
+          <p class="mt-4 text-sm">
+            <a
+              :href="keyHelp[helpFor.provider].url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="font-medium text-indigo-700 underline dark:text-indigo-300"
+              >Open the {{ helpFor.label }} key page<span class="sr-only"> (opens in a new tab)</span></a
+            >
+          </p>
+          <p class="mt-3 text-sm text-slate-600 dark:text-slate-300">
+            Then paste it here and choose Verify &amp; save.
+          </p>
+          <div class="mt-6 flex justify-end">
+            <button class="btn-secondary" autofocus>Close</button>
+          </div>
+        </form>
+      </dialog>
+    </Teleport>
   </div>
 </template>
 
