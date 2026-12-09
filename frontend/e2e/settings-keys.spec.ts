@@ -39,3 +39,13 @@ test('a saved key stays encrypted in the browser and is sent as a header', async
   await page.reload()
   expect((await after).headers()['x-key-openai-api-key']).toBeUndefined()
 })
+
+test('a direct link opens the Settings section it names', async ({ page }) => {
+  await page.goto('/settings/keys')
+  await expect(page.getByRole('heading', { name: 'Bring your own keys' })).toBeVisible()
+  await page.goto('/settings/cache')
+  await expect(page.getByRole('heading', { name: 'Cache' })).toBeVisible()
+  // Other pages still start at home on a fresh open.
+  await page.goto('/privacy')
+  await expect(page).toHaveURL(/\/$/)
+})
