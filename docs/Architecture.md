@@ -231,7 +231,7 @@ Code: [shared_index.py](../backend/search/matching/shared_index.py), [ranking.py
 [embedding_text.py](../backend/search/matching/embedding_text.py).
 
 **Index.** Postings are embedded with OpenAI `text-embedding-3-small` and stored in
-a shared Chroma index (`.cache/job_index/`, HNSW `ef_search=500`). Job text is the
+a shared Chroma index (`storage/cache/job_index/`, HNSW `ef_search=500`). Job text is the
 title and description with recognized company-intro, benefits, legal and
 application sections removed (heading-based, so some boilerplate can remain);
 company and location stay in metadata, and the full posting is restored for
@@ -251,7 +251,7 @@ state or city, and empty when the last part is unrecognized, as in "Perth, Scotl
 -1 if undated). Nothing filters or ranks on them yet. Postings are versioned by content; each search saves `job_scope.json`
 with its eligible version IDs, and retrieval filters to that scope. Versions unseen
 for seven days are removed on later writes. Vectors are cached by model, text
-policy and content hash in `.cache/job_embeddings/` (30-day reuse).
+policy and content hash in `storage/cache/job_embeddings/` (30-day reuse).
 
 **Queries.** `QUERY_BUILDER` chooses how the profile becomes queries:
 
@@ -287,7 +287,7 @@ invalid value stops retrieval with an error.
 - **HyDE ads** are written from the roles, eight strongest skills, two strongest
   entries, career level and years (`OPENAI_PROFILE_MODEL`). Ads asking for more
   years than the profile has are dropped. They are searched densely only (no
-  BM25) and cached in `.cache/hyde_queries/` with no expiry. On failure the role
+  BM25) and cached in `storage/cache/hyde_queries/` with no expiry. On failure the role
   titles are used and generation isn't retried for five minutes.
 
 **Fusion.** Every query yields a dense ranking and a BM25 ranking over cleaned job
@@ -329,7 +329,7 @@ judges the same list. Policy `requirements-v5`, model `REQUIREMENT_EXTRACTION_MO
 Invalid output gets one correction retry with field-specific feedback; a persistent
 failure blocks that posting's assessments (no per-model fallback). Concurrent
 providers share one result per posting. Valid results are cached in
-`.cache/job_requirements/` for seven days (≤ 1,000 entries), keyed by posting
+`storage/cache/job_requirements/` for seven days (≤ 1,000 entries), keyed by posting
 content, model, prompt, schema and version; no candidate data. Line ranges prove
 where a quote came from, not that the summary or importance is right.
 
@@ -448,7 +448,7 @@ feedback returns 422 without changing the action; `dismissal: null` clears it;
 restoring the job removes it. Feedback follows the saved profile.
 
 **Job-action labeled dataset** ([action_dataset.py](../backend/evaluation/action_dataset.py)).
-Every action update syncs `data/evaluation_datasets/<id>/` (`dataset.json`,
+Every action update syncs `storage/data/evaluation_datasets/<id>/` (`dataset.json`,
 `reviews.json`), one per saved profile or run: Applied → `strong_match`; dismissed
 for role or seniority → `not_suitable`; other dismissals keep their reason with no
 fit label. Undo removes the label; hand-edited labels are never replaced. Errors
@@ -518,16 +518,16 @@ request already in flight. Deleting a run with an active worker returns
 
 | Location | Contents | Lifetime |
 | --- | --- | --- |
-| `frontend/runs/<id>/` | Run state, resume PDF and context, shortlisted IDs, assessment journal, failure checkpoints, exports, `ingestion.json` | 7 days from creation; checked on requests and at startup |
-| `data/profiles/<id>.json`, `data/profiles/<id>/` | Saved profile, preferences, flags, dismissal feedback, PDF, context | Until deleted |
+| `storage/runs/<id>/` | Run state, resume PDF and context, shortlisted IDs, assessment journal, failure checkpoints, exports, `ingestion.json` | 7 days from creation; checked on requests and at startup |
+| `storage/data/profiles/<id>.json`, `storage/data/profiles/<id>/` | Saved profile, preferences, flags, dismissal feedback, PDF, context | Until deleted |
 | Owner `evaluations/` | Private assessments | 7 days, ≤ 1,000 per owner |
-| `data/evaluation_datasets/<id>/` | Job-action labels | Until deleted by hand |
-| `.cache/job_collections/` | Complete identical-search results | 15 min (max 24 h), ≤ 256 entries |
-| `.cache/job_descriptions/`, `.cache/linkedin_descriptions/` | Public descriptions | 7 days |
-| `.cache/job_index/` | Shared posting vectors | Versions unseen 7 days removed |
-| `.cache/job_embeddings/` | Job vectors | 30-day reuse |
-| `.cache/job_requirements/` | Shared requirement lists | 7 days, ≤ 1,000 |
-| `.cache/hyde_queries/` | HyDE ads | No expiry |
+| `storage/data/evaluation_datasets/<id>/` | Job-action labels | Until deleted by hand |
+| `storage/cache/job_collections/` | Complete identical-search results | 15 min (max 24 h), ≤ 256 entries |
+| `storage/cache/job_descriptions/`, `storage/cache/linkedin_descriptions/` | Public descriptions | 7 days |
+| `storage/cache/job_index/` | Shared posting vectors | Versions unseen 7 days removed |
+| `storage/cache/job_embeddings/` | Job vectors | 30-day reuse |
+| `storage/cache/job_requirements/` | Shared requirement lists | 7 days, ≤ 1,000 |
+| `storage/cache/hyde_queries/` | HyDE ads | No expiry |
 | Browser localStorage | Action copies, pending edits, view choice, playground relevance marks | Until cleared |
 
 The collection cache key covers policy version, provider, ordered roles, locations

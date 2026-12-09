@@ -8,13 +8,13 @@ import uuid
 from pathlib import Path
 from fastapi import HTTPException
 from fastapi.responses import FileResponse
-from backend.paths import PROJECT_ROOT
+from backend.paths import STORAGE_DIR
 from backend.schemas.resume import ResumeProfile
 from backend import owners
 
-# Each saved profile is data/profiles/<id>.json, plus a data/profiles/<id>/ folder for its
-# files (resume.pdf, resume_context.txt, cached evaluations).
-PROFILES_DIR = PROJECT_ROOT / "data" / "profiles"
+# Each saved profile is storage/data/profiles/<id>.json, plus a storage/data/profiles/<id>/
+# folder for its files (resume.pdf, resume_context.txt, cached evaluations).
+PROFILES_DIR = STORAGE_DIR / "data" / "profiles"
 
 # One lock for all profile reads and writes, so two requests never edit the same file at once.
 # Reentrant because functions holding it call read_profile, which takes it again.

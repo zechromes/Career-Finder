@@ -1,0 +1,21 @@
+# Secrets, resumes and run data never go into the image.
+.env
+.env.*
+Credentials/
+Files/
+storage/
+data/
+.cache/
+frontend/runs/
+vector_db*/
+
+# Not needed to run the app.
+.git/
+.claude/
+**/__pycache__/
+**/node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+tests/
+*.log

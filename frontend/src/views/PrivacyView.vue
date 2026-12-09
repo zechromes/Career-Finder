@@ -58,7 +58,7 @@
     </p>
     <p>
       Human review datasets keep frozen profile text, job postings, model evidence and reviewer
-      labels separately on this server until manually removed from data/evaluation_datasets. They
+      labels separately on this server until manually removed from storage/data/evaluation_datasets. They
       survive workspace deletion and server restarts. Downloaded datasets also contain private
       evidence. Creating a snapshot makes no new provider requests.
     </p>

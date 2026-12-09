@@ -1,0 +1,13 @@
+# Local Docker run: docker compose up --build  (stop with docker compose down)
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    # Same settings as ./run_app.sh: provider keys, ADMIN_TOKEN, CAREER_SINGLE_USER.
+    env_file:
+      - path: .env
+        required: false
+    # Shares storage/ with ./run_app.sh; don't run both at once.
+    volumes:
+      - ./storage:/app/storage

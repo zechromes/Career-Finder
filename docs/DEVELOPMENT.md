@@ -172,7 +172,7 @@ predictions, unlabeled counts, missed positives and a random sample from outside
 the shortlist to label next. With partial labels this is *observed* recall, not
 full-pool recall. Compare baseline and proposal on the same labels, keep tuning
 and held-out profiles separate, and never use a model to create the ground truth.
-The job-action dataset (`data/evaluation_datasets/`) is a source of labels.
+The job-action dataset (`storage/data/evaluation_datasets/`) is a source of labels.
 
 ## LangSmith tracing
 
@@ -192,7 +192,10 @@ pending traces. What is traced and what is never exported:
 
 ## Data on disk
 
-`frontend/runs/`, `data/`, `.cache/`, `vector_db/`, root CSV/text exports from the
-old CLI, `Files/` and `Credentials/` are git-ignored and private. Code changes and
+Everything the app saves is under `storage/` (`runs/`, `data/`, `cache/`). It,
+`vector_db/`, root CSV/text exports from the old CLI, `Files/` and `Credentials/` are
+git-ignored and private. Data from before `storage/` existed sits in `frontend/runs/`,
+`data/` and `.cache/`; move those into `storage/runs/`, `storage/data/` and
+`storage/cache/` with the backend stopped. Code changes and
 tidying never move or delete them. Remove caches only with the backend stopped,
 and restart before the next search.
