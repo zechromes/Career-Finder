@@ -12,7 +12,7 @@ from backend import runs, api_keys, owners, operator_access
 from backend.routers import register_routers
 
 # Ensure the run folder exists and restore saved search state when the API starts.
-runs.RUNS_DIR.mkdir(exist_ok=True)
+runs.RUNS_DIR.mkdir(parents=True, exist_ok=True)
 runs.load_persisted_runs()
 # .env supplies fallback keys for local installs; browsers send their own per request.
 load_dotenv()
