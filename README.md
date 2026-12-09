@@ -41,13 +41,16 @@ Model and job-board API keys are entered in the app, not in `.env`:
 Keys are stored encrypted in your browser (IndexedDB), never on the server. The browser
 sends them with each request; the server uses them for that request and the search it
 starts, then forgets them. The page shows only the last 4 characters, and **Remove**
-deletes a key from this browser. Clearing site data removes saved keys. When a browser
+deletes a key from this browser. Clearing site data removes saved keys. Opening
+Settings re-checks each saved key with its provider and flags one that is rejected
+(for Adzuna this uses one request of its quota). Boards and models with no key are
+skipped, and the search form says so before you start. When a browser
 sends no key, the server's environment variable (`.env`) is used, so on a hosted server
 leave provider keys out of `.env` unless you mean to pay for every visitor. Keys saved
 in `data/api_keys.json` by earlier versions are no longer read; enter them again in
 Settings, then delete that file.
 
-The **Cache** section of Settings lists each local cache under `.cache/` with its size
+The **Cache** section of Settings lists each local cache under `storage/cache/` with its size
 and can clear one or all of them (not while a search or upload is running). Caches
 rebuild on the next search; profiles and saved searches are not affected.
 
@@ -55,6 +58,23 @@ Caches and the `/eval` playground are for the server's operator. Set `ADMIN_TOKE
 `.env`, then enter that token once under **Settings → Cache** to unlock both in that
 browser (it is kept encrypted with the API keys). Without a configured token they are
 closed to everyone, unless `CAREER_SINGLE_USER=1` marks a local, one-person install.
+
+## Hosting with Docker
+
+One container serves both the API and the built frontend. Locally, run
+`docker compose up --build` (http://localhost:8000; stop with `docker compose down`).
+It reads `.env` and shares `storage/` with `./run_app.sh`, so don't run both at once.
+On a host, build and run the image directly:
+
+```bash
+docker build -t career-tracker .
+docker run -p 8000:8000 -e ADMIN_TOKEN=<long random value> -v career-data:/app/storage career-tracker
+```
+
+Profiles, runs and caches live on the volume at `/app/storage` (`storage/` locally);
+without it they are lost on every redeploy. Run exactly one container with one worker (no autoscaling or
+scale-to-zero). Set only `ADMIN_TOKEN` on the host: leave provider keys and
+`CAREER_SINGLE_USER` unset, and serve it over HTTPS. `.env` is never copied into the image.
 
 ## Using it
 

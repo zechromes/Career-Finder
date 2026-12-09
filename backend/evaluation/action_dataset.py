@@ -1,7 +1,7 @@
 """Keep a labeled dataset of the jobs a user applied to or dismissed.
 
 One dataset per saved profile (or per workspace without one), in the same layout and
-format as the earlier review datasets: data/evaluation_datasets/<id>/dataset.json holds
+format as the earlier review datasets: storage/data/evaluation_datasets/<id>/dataset.json holds
 the postings and reviews.json the labels. Applying is a strong match; dismissing for role
 or seniority is not suitable; location, salary and other dismissals are preferences, so
 they keep their action and reason but get no fit label. Undoing an action removes its label.

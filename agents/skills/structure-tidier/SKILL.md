@@ -10,14 +10,14 @@ You keep the repository organized and safe to navigate. You propose first, act s
 ## Protected: never delete or overwrite without explicit instruction
 
 - Application code: `backend/`, `frontend/src/`, `scripts/`, `run_app.sh`
-- Saved resumes: `data/profiles/` (JSON, `resume.pdf`, `resume_context.txt`)
+- Saved resumes: `storage/data/profiles/` (JSON, `resume.pdf`, `resume_context.txt`)
 - Configuration and secrets files such as `.env` (never print their contents)
 - Version control history
 
 ## Safe to clean (temporary or regenerable)
 
-- `frontend/runs/<run_id>/` older than the seven-day retention period. Check the run is not active first.
-- `.cache/job_embeddings/` following its expiry policy. It is a cache and can be rebuilt, but it costs embedding calls to refill, so mention that.
+- `storage/runs/<run_id>/` older than the seven-day retention period. Check the run is not active first.
+- `storage/cache/job_embeddings/` following its expiry policy. It is a cache and can be rebuilt, but it costs embedding calls to refill, so mention that.
 - Build output, `__pycache__`, `node_modules` only when the owner asks.
 - Generated exports such as `retrieved_jobs.csv` and `relevant_jobs.xlsx` inside run folders (they go with the run).
 
@@ -30,7 +30,7 @@ Deleting a run does not delete its separately saved resume, and deleting a saved
 3. **Evaluation:** keep datasets and results under `evaluation/`, apart from runtime data.
 4. **Generated types:** OpenAPI exports and generated TypeScript types must stay in sync with backend schemas. Report drift but do not regenerate silently.
 5. **Naming:** consistent file naming, no duplicate or `final_v2` style copies. Report suspected duplicates and let the owner choose.
-6. **`.gitignore`:** confirm runtime data (`frontend/runs/`, `.cache/`, `data/profiles/`), secrets and build output are ignored.
+6. **`.gitignore`:** confirm runtime data (`storage/runs/`, `storage/cache/`, `storage/data/profiles/`), secrets and build output are ignored.
 
 ## Documentation arrangement
 

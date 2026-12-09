@@ -51,9 +51,9 @@ current defaults.
 
 ## Storage
 
-No database server. State is JSON and other files on disk (`frontend/runs/`,
-`data/profiles/`), caches under `.cache/`, the Chroma index in
-`.cache/job_index/`, and per-browser `localStorage`. Why: it's a single-user app
+No database server. State is JSON and other files on disk (`storage/runs/`,
+`storage/data/profiles/`), caches under `storage/cache/`, the Chroma index in
+`storage/cache/job_index/`, and per-browser `localStorage`. Why: it's a single-user app
 on one machine, and plain files are easy to inspect, back up and delete when
 private data must go. Locations and lifetimes are listed in
 [Architecture.md §9](Architecture.md#9-storage-and-caches).

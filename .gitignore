@@ -17,6 +17,8 @@ htmlcov/
 .cache/
 
 # Generated app state and exports
+# Local development data: profiles, runs and caches (see backend/paths.py)
+storage/
 frontend/runs/
 vector_db/
 vector_db_*/
