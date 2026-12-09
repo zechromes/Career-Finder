@@ -1595,6 +1595,54 @@
         }
       }
     },
+    "/settings/cache": {
+      "get": {
+        "summary": "Spa Route",
+        "operationId": "spa_route_settings_cache_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/settings/keys": {
+      "get": {
+        "summary": "Spa Route",
+        "operationId": "spa_route_settings_keys_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/settings": {
+      "get": {
+        "summary": "Spa Route",
+        "operationId": "spa_route_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/eval": {
       "get": {
         "summary": "Spa Route",

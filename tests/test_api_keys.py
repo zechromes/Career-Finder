@@ -149,6 +149,19 @@ class ApiKeyTest(unittest.TestCase):
         self.assertIn("connect-src 'self'", policy)
         self.assertNotIn("unsafe-eval", policy)
 
+    def test_settings_pages_survive_a_refresh(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from backend import pages
+
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "index.html").write_text("<html>app</html>")
+            with patch.object(pages, "DIST_DIR", Path(directory)):
+                for path in ("/settings", "/settings/keys", "/settings/cache"):
+                    response = self.client.get(path)
+                    self.assertEqual(response.status_code, 200, path)
+                    self.assertIn("app", response.text)
+
 
 if __name__ == "__main__":
     unittest.main()
