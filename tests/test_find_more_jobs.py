@@ -116,6 +116,10 @@ class FindMoreJobsTests(unittest.TestCase):
         p = patch.object(profiles_service, "save_completed_search_profile")
         p.start()
         self.addCleanup(p.stop)
+        # The fixture run has no owner; ownership is covered in test_owners.py.
+        p = patch.dict("os.environ", {"CAREER_SINGLE_USER": "1"})
+        p.start()
+        self.addCleanup(p.stop)
         self.client = TestClient(api.app)
         self.options = {
             "queries": ["Analyst"],
@@ -303,7 +307,7 @@ class FindMoreJobsTests(unittest.TestCase):
         asked = []
 
         def still_exhausted(provider):
-            asked.append(provider not in providers._AVAILABILITY)
+            asked.append(providers._cache_key(provider) not in providers._AVAILABILITY)
             return EvaluationFailure("quota", "Provider quota is exhausted.")
 
         with patch.object(

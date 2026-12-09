@@ -28,7 +28,13 @@ def build_router(handlers):
 
     from backend.schemas.tailored_resume import TailoredResume, TailoredResumeRequest
 
-    # One live Claude call; the resume is also saved with the job in this search's results.
+    #########################################################
+    # - Endpoint: POST /api/searches/{run_id}/tailored-resume
+    #########################################################
+    # - Description: Write a resume for one job ({key}) from the saved profile with one live
+    #   Claude call; the resume is also saved with that job in this search's results.
+    # - Output: HTTP 200. TailoredResume JSON; 404 if the job is not in the results; 409 if no
+    #   resume was uploaded; 503 if the provider call fails.
     @router.post("/api/searches/{run_id}/tailored-resume", response_model=TailoredResume)
     def create_tailored_resume(run_id: str, body: TailoredResumeRequest):
         return runs_api.tailored_resume(run_id, body.key)

@@ -3,6 +3,7 @@
 from backend.observability import stage, mark
 import json
 import copy
+from contextvars import copy_context
 from fastapi import HTTPException
 from backend.evaluation.orchestration import merge_result, identity
 from backend.exports import export_jobs_excel
@@ -251,7 +252,10 @@ async def retry_search_evaluations(run_id: str):
         )
         runs.persist_run(run_id)
         runs.ACTIVE_WORKERS.add(run_id)
+        # Run in a copy of this request's context, so the retry keeps the browser's API keys.
         runs.threading.Thread(
-            target=runs.run_worker, args=(run_id, retry_failed_evaluations), daemon=True
+            target=copy_context().run,
+            args=(runs.run_worker, run_id, retry_failed_evaluations),
+            daemon=True,
         ).start()
     return {"id": run_id, "runId": run_id}

@@ -10,6 +10,7 @@ from backend.models import PROFILE_MODELS, resume_check_llm, upload_model_id  # 
 from backend.schemas.resume import ResumeDocumentCheck
 from backend.cli import profile_to_context
 import backend.runs as runs
+import backend.owners as owners
 import backend.profiles.extraction as extraction
 
 
@@ -232,6 +233,7 @@ async def upload_resume(
         runs.UNSAVED[run_id] = data
         runs.RUNS[run_id] = {
             "id": run_id,
+            "owner": owners.current(),
             "created_at": time.time(),
             "status": "running",
             "phase": 0,

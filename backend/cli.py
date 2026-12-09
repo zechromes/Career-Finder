@@ -102,9 +102,10 @@ def main() -> None:
     # Read all pipeline settings from the command line so the same runner can
     # be used with different resumes, searches, locations, and output files.
     args = parse_args()
-    from backend import api_keys
+    # The command line has no browser, so keys come from .env or the shell.
+    from dotenv import load_dotenv
 
-    api_keys.load()
+    load_dotenv()
 
     if not os.path.exists(args.resume):
         raise FileNotFoundError(f"Resume not found: {args.resume}")

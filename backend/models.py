@@ -3,13 +3,14 @@
 Callers ask for a client (`profile_llm`, `evaluation_llm`, `resume_check_llm`,
 `requirement_extraction_llm`, `embeddings`) instead of constructing one. Each default
 model can be overridden by the environment variable named beside it (.env or Settings);
-keys come from Settings or .env too. Provider SDKs are imported inside each function so
+keys come from the browser's request, else .env. Provider SDKs are imported inside each function so
 tests can patch them (e.g. `langchain_openai.ChatOpenAI`).
 """
 
 import os
 import re
 
+from backend import api_keys
 from backend.evaluation.telemetry import streaming_options
 
 # --- Model IDs -----------------------------------------------------------------------
@@ -72,6 +73,12 @@ def requirement_extraction_model_id() -> str:
 # --- Clients -------------------------------------------------------------------------
 
 
+def _key(variable):
+    """This browser's key (or .env's) for the client; empty lets the SDK report it missing."""
+    value = api_keys.get(variable)
+    return {"api_key": value} if value else {}
+
+
 def _ollama_base_url():
     return os.getenv("OLLAMA_BASE_URL") or OLLAMA_BASE_URL_DEFAULT
 
@@ -96,6 +103,7 @@ def profile_llm(model):
         # The SDK's default output limit is too small for a full profile.
         return ChatAnthropic(
             model=model,
+            **_key("ANTHROPIC_API_KEY"),
             default_request_timeout=180.0,
             max_retries=1,
             max_tokens=16000,
@@ -121,7 +129,9 @@ def profile_llm(model):
         sampling = {"reasoning_effort": "minimal"}  # The first GPT-5 models predate "none".
     else:
         sampling = {"reasoning_effort": "low"}  # gpt-6.1-sol and o-series: low is the floor.
-    return ChatOpenAI(model=model, timeout=180.0, max_retries=1, **sampling)
+    return ChatOpenAI(
+        model=model, **_key("OPENAI_API_KEY"), timeout=180.0, max_retries=1, **sampling
+    )
 
 
 def evaluation_reasoning_options(provider):
@@ -144,6 +154,7 @@ def evaluation_llm(provider):
 
         return ChatGoogleGenerativeAI(
             model=evaluation_model_id(provider),
+            **_key("GOOGLE_API_KEY"),
             **streaming_options(provider),
             **evaluation_reasoning_options(provider),
             # Gemini uses fixed sampling defaults; omit unsupported overrides.
@@ -157,6 +168,7 @@ def evaluation_llm(provider):
 
         return ChatAnthropic(
             model=evaluation_model_id(provider),
+            **_key("ANTHROPIC_API_KEY"),
             **streaming_options(provider),
             # Adaptive thinking counts toward max_tokens, and each requirement can
             # list several resume quotes; 16,000 is the safe non-streaming ceiling.
@@ -176,6 +188,7 @@ def evaluation_llm(provider):
             timeout = 180
         return ChatOpenAI(
             model=evaluation_model_id(provider),
+            **_key("OPENAI_API_KEY"),
             **streaming_options(provider),
             timeout=float(timeout),
             max_retries=1,
@@ -200,17 +213,26 @@ def resume_check_llm():
     from langchain_openai import ChatOpenAI
 
     return ChatOpenAI(
-        model=resume_check_model_id(), timeout=90.0, max_retries=1, temperature=0
+        model=resume_check_model_id(),
+        **_key("OPENAI_API_KEY"),
+        timeout=90.0,
+        max_retries=1,
+        temperature=0,
     )
 
 
 def requirement_extraction_llm():
     from langchain_openai import ChatOpenAI
 
-    return ChatOpenAI(model=requirement_extraction_model_id(), timeout=90.0, max_retries=1)
+    return ChatOpenAI(
+        model=requirement_extraction_model_id(),
+        **_key("OPENAI_API_KEY"),
+        timeout=90.0,
+        max_retries=1,
+    )
 
 
 def embeddings():
     from langchain_openai import OpenAIEmbeddings
 
-    return OpenAIEmbeddings(model=EMBEDDING_MODEL)
+    return OpenAIEmbeddings(model=EMBEDDING_MODEL, **_key("OPENAI_API_KEY"))

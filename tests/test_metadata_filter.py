@@ -10,7 +10,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
-from backend import app as web, runs
+from backend import app as web, operator_access, runs
 from backend.search.matching import metadata_filter as mf
 from backend.search.matching.retrieval import retrieve_relevant_jobs
 
@@ -99,9 +99,13 @@ class PreFilterEndpointTests(unittest.TestCase):
             patcher = patch.object(runs, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        # The playground is operator-only; these requests carry the operator token.
+        patcher = patch.dict("os.environ", {"ADMIN_TOKEN": "synthetic-operator-token"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_returns_user_metadata_where_and_per_job_outcome(self):
-        response = TestClient(web.app).post("/api/playground/pre-filter", json=dict(
+        response = TestClient(web.app, headers={operator_access.HEADER: "synthetic-operator-token"}).post("/api/playground/pre-filter", json=dict(
             locations=["Sydney"], work_type="remote", posted_days_old=0,
             records=[record(arrangement="remote"), record(arrangement="hybrid")],
         ))

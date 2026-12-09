@@ -38,13 +38,23 @@ Model and job-board API keys are entered in the app, not in `.env`:
 | SerpApi (optional, paid) | Google Jobs board | https://serpapi.com/manage-api-key |
 | Adzuna (optional) | Adzuna board; needs the app ID and the key | https://developer.adzuna.com/ |
 
-Keys are stored on this computer in `data/api_keys.json` (gitignored, readable only by
-your user) and the page shows only the last 4 characters. **Remove** deletes a saved
-key. A key set as an environment variable is still used when none is saved.
+Keys are stored encrypted in your browser (IndexedDB), never on the server. The browser
+sends them with each request; the server uses them for that request and the search it
+starts, then forgets them. The page shows only the last 4 characters, and **Remove**
+deletes a key from this browser. Clearing site data removes saved keys. When a browser
+sends no key, the server's environment variable (`.env`) is used, so on a hosted server
+leave provider keys out of `.env` unless you mean to pay for every visitor. Keys saved
+in `data/api_keys.json` by earlier versions are no longer read; enter them again in
+Settings, then delete that file.
 
 The **Cache** section of Settings lists each local cache under `.cache/` with its size
 and can clear one or all of them (not while a search or upload is running). Caches
 rebuild on the next search; profiles and saved searches are not affected.
+
+Caches and the `/eval` playground are for the server's operator. Set `ADMIN_TOKEN` in
+`.env`, then enter that token once under **Settings → Cache** to unlock both in that
+browser (it is kept encrypted with the API keys). Without a configured token they are
+closed to everyone, unless `CAREER_SINGLE_USER=1` marks a local, one-person install.
 
 ## Using it
 

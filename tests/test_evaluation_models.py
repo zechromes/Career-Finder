@@ -390,7 +390,7 @@ class EvaluationModelTests(unittest.TestCase):
                     provider,
                 )
                 self.assertEqual(
-                    threads.Thread.call_args.kwargs["args"][3]["evaluation_model"],
+                    threads.Thread.call_args.kwargs["args"][-1]["evaluation_model"],
                     provider,
                 )
 

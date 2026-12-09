@@ -21,17 +21,14 @@ MAX_REQUIREMENTS = 40
 
 PROMPT_FILE = PROJECT_ROOT / "docs" / "prompts" / "Resume_tailoring_prompt.md"
 
-
 def system_prompt(path=PROMPT_FILE):
     """The doc's recruiter role and rules: everything before its one-shot example."""
     return path.read_text(encoding="utf-8").split("### EXAMPLE")[0].strip()
-
 
 def user_prompt(values, path=PROMPT_FILE):
     """The doc's one-shot example, then this job and resume in one pass (inputs may hold braces)."""
     template = "### EXAMPLE" + path.read_text(encoding="utf-8").split("### EXAMPLE", 1)[1]
     return re.sub(r"\{\{([A-Z_]+)\}\}", lambda m: str(values.get(m[1], m[0])), template.strip())
-
 
 def _requirements(job):
     """The first complete assessment's verdicts, so the model knows what is met and missing."""
@@ -40,7 +37,6 @@ def _requirements(job):
             rows = assessment["requirement_verdicts"][:MAX_REQUIREMENTS]
             return "\n".join(f"- [{row.get('verdict', 'unknown')}] {row.get('requirement', '')}" for row in rows)
     return "- none recorded"
-
 
 def _resume_text(profile):
     """The resume's original text; older profiles without it are rebuilt from their fields."""
@@ -51,7 +47,6 @@ def _resume_text(profile):
 
     return profile_to_context(ResumeProfile.model_validate(profile))
 
-
 def early_career(profile):
     """Students and early-career candidates lead with Education, as the guide's examples do."""
     years = profile.get("years_of_experience")
@@ -59,11 +54,9 @@ def early_career(profile):
         years is not None and years <= 2
     )
 
-
 def _words(text):
     """Lower-case words, keeping characters like "+" and "#" so "C++" and "C#" survive."""
     return set(re.findall(r"[a-z0-9+#.]+", text.lower()))
-
 
 def unverified(draft, source):
     """Skills and lines whose words or figures do not appear in the original resume."""
@@ -77,7 +70,6 @@ def unverified(draft, source):
         if any(figure.rstrip(".,") not in source for figure in figures):
             flagged.append(line)
     return flagged
-
 
 # Markdown and leading bullet symbols, including the "o " bullets some resumes use.
 _MARKUP = re.compile(r"\*\*|__|`|^[\s•·▪◦\-–—*]+|^o\s+(?=[A-Z])")
@@ -109,6 +101,7 @@ SECTION_TITLES = {
     "referees": "Referees",
     "interests": "Interests",
 }
+
 EXPERIENCE = {"Relevant Experience", "Relevant Projects", "Additional Experience"}
 # Personal details the guide says never to include.
 _PERSONAL = re.compile(
@@ -116,17 +109,14 @@ _PERSONAL = re.compile(
     re.I,
 )
 
-
 def _section_title(title):
     """The guide's heading for `title`, matched loosely ("Work-History:" finds "work history")."""
     key = re.sub(r"[^a-z ]", "", title.casefold().replace("&", "and").replace("-", "")).strip()
     return SECTION_TITLES.get(key, title)
 
-
 def _clean(text):
     """Text without markdown or bullet symbols, on one line with single spaces."""
     return re.sub(r"\s+", " ", _MARKUP.sub("", str(text or ""))).strip()
-
 
 def _rank(title, early):
     """Education first for early careers, else after experience; Interests then Referees last."""
@@ -139,7 +129,6 @@ def _rank(title, early):
     if title in EXPERIENCE:
         return 1
     return 3
-
 
 def tidy(draft, early=False):
     """Apply the guide's headings, order and contact rules; strip stray markup and empty items."""

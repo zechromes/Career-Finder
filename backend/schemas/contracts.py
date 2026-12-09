@@ -243,8 +243,11 @@ class ApiKeyInput(BaseModel):
 class ApiKeyStatus(BaseModel):
     provider: str
     label: str
-    source: Literal["settings", "env"] | None
+    # Only the server's .env; keys a browser keeps are never reported by the server.
+    source: Literal["env"] | None
     needs_app_id: bool
+    # Variables the browser sends as X-Key-<VARIABLE> headers (underscores as hyphens).
+    variables: list[str]
     hint: str
 
 

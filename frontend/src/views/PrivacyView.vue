@@ -14,8 +14,8 @@
       until you delete them in Saved resumes. New saved resume workspaces contain the original PDF,
       profile text, preferences and job-action flags. Older saved profiles may not have a PDF.
       Deleting a saved profile does not delete earlier searches or uploads, and deleting a search
-      does not delete saved profiles. There are no accounts: saved profiles are accessible to anyone
-      who can access this application.
+      does not delete saved profiles. There are no accounts: your searches and saved profiles are
+      tied to this browser by a private cookie, and other visitors cannot see them.
     </p>
     <p>
       Successful model assessments can be reused for seven days when the profile, posting, model and
@@ -26,6 +26,11 @@
       salary preferences are stored with the owning workspace or saved resume and used to rank
       future shortlists. They are not sent to evaluation models or used to train model weights.
       Restore a job or remove its dismissal preference to stop using that feedback.
+    </p>
+    <p>
+      API keys you enter in Settings are stored encrypted in this browser. They are sent to this
+      server with your requests, used for that request and the search it starts, and never saved
+      on the server. Clearing this site's data removes them.
     </p>
     <p>
       Anthropic (Claude) receives resume text to extract your profile. OpenAI receives text for job
@@ -41,8 +46,9 @@
     </p>
     <p>
       Clearing browser storage removes local copies of flags, but not the saved resume’s server
-      copy. Delete the saved resume to remove that copy. This version has no accounts: anyone with
-      your run URL can access it. Keep it private and run the app on a trusted server.
+      copy. Delete the saved resume to remove that copy. Run links only open in the browser that
+      created them. Clearing this site's cookies, or switching browser or device, loses access to
+      your searches and saved resumes, and they cannot be recovered without accounts.
     </p>
     <p>
       Experiments at /eval send workspace posting and profile text to the selected providers only

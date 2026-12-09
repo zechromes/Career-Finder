@@ -29,6 +29,10 @@ class ProfileAutosaveTests(unittest.TestCase):
             item = patch.object(module, name, value)
             item.start()
             self.addCleanup(item.stop)
+        # The fixture run has no owner; ownership is covered in test_owners.py.
+        item = patch.dict("os.environ", {"CAREER_SINGLE_USER": "1"})
+        item.start()
+        self.addCleanup(item.stop)
         self.run_id = "a" * 32
         directory = runs.RUNS_DIR / self.run_id
         directory.mkdir(parents=True)

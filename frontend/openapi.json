@@ -1420,10 +1420,10 @@
         }
       }
     },
-    "/api/settings/keys/{provider}": {
-      "put": {
-        "summary": "Save Api Key",
-        "operationId": "save_api_key_api_settings_keys__provider__put",
+    "/api/settings/keys/{provider}/verify": {
+      "post": {
+        "summary": "Verify Api Key",
+        "operationId": "verify_api_key",
         "parameters": [
           {
             "name": "provider",
@@ -1453,67 +1453,8 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ApiKeyStatus"
-                  },
-                  "title": "Response Save Api Key Api Settings Keys  Provider  Put"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "summary": "Remove Api Key",
-        "operationId": "remove_api_key_api_settings_keys__provider__delete",
-        "parameters": [
-          {
-            "name": "provider",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "enum": [
-                "openai",
-                "anthropic",
-                "google",
-                "serpapi",
-                "adzuna"
-              ],
-              "type": "string",
-              "title": "Provider"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ApiKeyStatus"
-                  },
-                  "title": "Response Remove Api Key Api Settings Keys  Provider  Delete"
-                }
-              }
-            }
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -1772,10 +1713,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": [
-                  "settings",
-                  "env"
-                ]
+                "const": "env"
               },
               {
                 "type": "null"
@@ -1786,6 +1724,13 @@
           "needs_app_id": {
             "type": "boolean",
             "title": "Needs App Id"
+          },
+          "variables": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Variables"
           },
           "hint": {
             "type": "string",
@@ -1798,6 +1743,7 @@
           "label",
           "source",
           "needs_app_id",
+          "variables",
           "hint"
         ],
         "title": "ApiKeyStatus"
@@ -1980,7 +1926,6 @@
         "properties": {
           "resume": {
             "type": "string",
-            "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "Resume"
           },
@@ -2017,7 +1962,6 @@
         "properties": {
           "resume": {
             "type": "string",
-            "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "Resume",
             "description": "Your resume as a PDF file, up to 5 MB."
@@ -2039,7 +1983,6 @@
         "properties": {
           "resume": {
             "type": "string",
-            "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "Resume"
           },

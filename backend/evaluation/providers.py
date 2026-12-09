@@ -10,6 +10,8 @@ from backend.evaluation.evidence import score_requirements
 import os
 import hashlib
 import threading
+from contextvars import copy_context
+from backend import api_keys
 import time
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -100,22 +102,29 @@ def _evaluate_concurrently(
 # brief rate limits are left to the normal retry policy instead.
 UNUSABLE = {"quota", "credentials", "model"}
 AVAILABILITY_TTL_SECONDS = 600
+# (provider, key fingerprint) -> (checked at, failure). Each browser brings its own keys,
+# so one user's rejected or exhausted key never marks the provider down for another.
 _AVAILABILITY = {}
 _AVAILABILITY_LOCK = threading.Lock()
 # One check per provider at a time; a second caller waits and reads the result.
 _CHECKING = {provider: threading.Lock() for provider in ("claude", "gpt", "gemini")}
+_KEY_VARIABLE = {"claude": "ANTHROPIC_API_KEY", "gpt": "OPENAI_API_KEY", "gemini": "GOOGLE_API_KEY"}
+
+
+def _cache_key(provider):
+    return provider, api_keys.fingerprint(_KEY_VARIABLE[provider])
 
 
 def mark_unavailable(provider, failure):
     with _AVAILABILITY_LOCK:
-        _AVAILABILITY[provider] = (time.monotonic(), failure)
+        _AVAILABILITY[_cache_key(provider)] = (time.monotonic(), failure)
 
 
 def forget_availability(providers):
     """Drop cached answers so the next check asks each provider again."""
     with _AVAILABILITY_LOCK:
-        for provider in providers:
-            _AVAILABILITY.pop(provider, None)
+        for entry in [entry for entry in _AVAILABILITY if entry[0] in providers]:
+            _AVAILABILITY.pop(entry)
 
 
 def check_availability(provider):
@@ -127,7 +136,7 @@ def check_availability(provider):
         return None
     with _CHECKING[provider]:
         with _AVAILABILITY_LOCK:
-            cached = _AVAILABILITY.get(provider)
+            cached = _AVAILABILITY.get(_cache_key(provider))
         if cached and time.monotonic() - cached[0] < AVAILABILITY_TTL_SECONDS:
             return cached[1]
         try:
@@ -138,16 +147,17 @@ def check_availability(provider):
             if failure.category not in UNUSABLE:
                 failure = None
         with _AVAILABILITY_LOCK:
-            _AVAILABILITY[provider] = (time.monotonic(), failure)
+            _AVAILABILITY[_cache_key(provider)] = (time.monotonic(), failure)
         return failure
 
 
 def warm_availability():
     """Start every provider check in the background so evaluation finds it cached."""
     for provider in _CHECKING:
+        # Each thread gets its own copy of the context, carrying this search's API keys.
         threading.Thread(
-            target=check_availability,
-            args=(provider,),
+            target=copy_context().run,
+            args=(check_availability, provider),
             name=f"availability-{provider}",
             daemon=True,
         ).start()

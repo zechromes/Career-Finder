@@ -76,6 +76,9 @@ class SavedProfileTests(unittest.TestCase):
             runs, "RUNS", {}
         ), patch.object(
             runs, "RUN_CONTEXTS", {}
+        ), patch.dict(
+            # The hand-made source run has no owner; ownership is in test_owners.py.
+            "os.environ", {"CAREER_SINGLE_USER": "1"}
         ):
             import shutil
 
@@ -171,6 +174,9 @@ class UnsavedUploadTests(unittest.TestCase):
             runs, "RUN_CONTEXTS", {}
         ), patch.object(
             runs, "UNSAVED", {}
+        ), patch.dict(
+            # The hand-made source run has no owner; ownership is in test_owners.py.
+            "os.environ", {"CAREER_SINGLE_USER": "1"}
         ):
             source_id = "b" * 32
             profile = ResumeProfile(name="Candidate", headline="Engineer", profile="APIs")

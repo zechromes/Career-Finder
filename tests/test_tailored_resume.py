@@ -91,6 +91,12 @@ class TailoredResumeTests(unittest.TestCase):
         self.assertIn("Never name tools, software", prompt)
         self.assertIn("active verb + task + outcome or purpose", prompt)
         self.assertIn("this candidate is not early-career", prompt)
+        # Recency and length rules: old entries dropped (Education kept), two pages at most.
+        self.assertIn("ended more than\n  five years ago", system)
+        self.assertIn("Education stays.", system)
+        self.assertIn("at most 8 entries outside Education", system)
+        self.assertIn("at most 20 bullets in total", system)
+        self.assertIn("at most 20;", system)
         self.assertNotIn("UNSW", prompt)
         self.assertEqual(resume["gaps"], ["Kubernetes"])
         self.assertIn("Cut pipeline costs by 30%", resume["unverified"])

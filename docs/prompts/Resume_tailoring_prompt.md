@@ -24,7 +24,8 @@ Your output is shown to the candidate as a ready-to-send resume. Every skill and
   entries and bullets that best match the job.
 - Use REQUIREMENTS ALREADY ASSESSED to decide what to emphasise: lead with evidence for met
   requirements; never paper over unmet ones.
-- Leave out entries that add nothing for this job, especially ones older than five years.
+- Keep only recent experience: leave out work, project and volunteer entries that ended more than
+  five years ago, and any entry that adds nothing for this job. Education stays.
 
 ### CONTENT
 
@@ -60,9 +61,11 @@ Your output is shown to the candidate as a ready-to-send resume. Every skill and
 - Start each bullet with a specific active verb that shows the skill used (Led, Analysed,
   Designed, Trained, Negotiated, Streamlined), never "Responsible for" or "Duties included".
   Turn negative wording positive ("Resolved customer enquiries", not "Dealt with complaints").
-- skills: technical skills the resume names, most relevant to the job first; they appear in a
-  Technical Skills section near the end.
-- Aim for two pages at most.
+- skills: technical skills the resume names, most relevant to the job first, at most 20; they
+  appear in a Technical Skills section near the end.
+- The whole resume must fit on two pages, which allows at most 8 entries outside Education and
+  at most 20 bullets in total across all sections. When the resume has more, cut the least
+  relevant entries and bullets first; never shorten by dropping the most relevant evidence.
 - gaps: short phrases for job requirements the resume shows no evidence for. Gaps go only here,
   never into the resume.
 
