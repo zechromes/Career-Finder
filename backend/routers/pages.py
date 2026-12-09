@@ -61,6 +61,17 @@ def build_router(handlers):
     # - Output: HTTP 200. HTML frontend entry file; HTTP 503 with a JSON message if the frontend
     #   is not built.
     @router.get("/eval")
+
+    ##############################################
+    # - Endpoint: GET /settings, /settings/keys, /settings/cache
+    ##############################################
+    # - Description: Serve the Vue application for a direct page visit or refresh; Vue selects the
+    #   view from the URL.
+    # - Output: HTTP 200. HTML frontend entry file; HTTP 503 with a JSON message if the frontend
+    #   is not built.
+    @router.get("/settings")
+    @router.get("/settings/keys")
+    @router.get("/settings/cache")
     @router.get("/privacy")
     async def spa_route():
         return await handlers.spa_route()

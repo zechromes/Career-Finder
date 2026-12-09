@@ -11,14 +11,17 @@ async function start() {
     await worker.start({ onUnhandledRequest: 'bypass' })
   }
   // Fresh opens start at home; browser refreshes preserve the current route.
+  // Standalone pages (eval, settings) also open directly from a link.
   const app = createApp(App).use(createPinia()).use(router)
   await router.isReady()
   const navigation = performance.getEntriesByType('navigation')[0] as
     | PerformanceNavigationTiming
     | undefined
+  const path = router.currentRoute.value.path
   if (
     navigation?.type !== 'reload' &&
-    !['/', '/eval'].includes(router.currentRoute.value.path)
+    !['/', '/eval'].includes(path) &&
+    !/^\/settings(\/|$)/.test(path)
   ) {
     await router.replace('/')
   }
