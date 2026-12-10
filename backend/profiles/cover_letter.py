@@ -156,6 +156,7 @@ def to_docx(letter):
     from io import BytesIO
 
     from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Mm, Pt
 
     # Page margins and the default font, matching the printed PDF.
@@ -169,18 +170,18 @@ def to_docx(letter):
     style.paragraph_format.space_after = Pt(0)
 
     # Add one paragraph; `before` is the gap above it in points.
-    def line(text="", bold=False, size=None, before=0):
+    def line(text="", bold=False, before=0, center=False):
         paragraph = document.add_paragraph()
         paragraph.paragraph_format.space_before = Pt(before)
+        if center:
+            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
         run = paragraph.add_run(text)
         run.bold = bold
-        if size:
-            run.font.size = Pt(size)
 
-    # Header: name and contact details, then the date the letter was written.
-    line(letter.get("name", ""), bold=True, size=20)
-    if letter.get("contact"):
-        line(" | ".join(letter["contact"]))
+    # Header: name, then one contact detail per line, then the date the letter was written.
+    line(letter.get("name", ""))
+    for item in letter.get("contact") or []:
+        line(item)
     if letter.get("generated_at"):
         dated = datetime.fromtimestamp(letter["generated_at"])
         line(f"{dated.day} {dated:%B %Y}", before=18)
@@ -188,7 +189,7 @@ def to_docx(letter):
     for index, item in enumerate(letter.get("recipient") or []):
         line(item, before=12 if index == 0 else 0)
     if letter.get("subject"):
-        line(letter["subject"], bold=True, before=18)
+        line(letter["subject"], bold=True, before=18, center=True)
     line(letter.get("greeting", ""), before=12)
     for paragraph in letter.get("paragraphs") or []:
         line(paragraph, before=9)

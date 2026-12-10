@@ -188,8 +188,12 @@ class CoverLetterTests(unittest.TestCase):
         response = client.get(url, params={"key": JOB["apply_url"]})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIn("Sam%20Example%20Cover%20Letter.docx", response.headers["content-disposition"])
-        text = [p.text for p in Document(io.BytesIO(response.content)).paragraphs]
-        self.assertEqual(text[0], "Sam Example")
+        paragraphs = Document(io.BytesIO(response.content)).paragraphs
+        text = [p.text for p in paragraphs]
+        # Letter header, not the resume's: one contact detail per line, subject centred.
+        self.assertEqual(text[:3], ["Sam Example", *DRAFT["contact"]])
+        subject = paragraphs[text.index(DRAFT["subject"])]
+        self.assertEqual(subject.alignment, 1)  # WD_ALIGN_PARAGRAPH.CENTER
         self.assertIn("I build Airflow pipelines.", text)
         self.assertEqual(text[-1], "Sam Example")
 
