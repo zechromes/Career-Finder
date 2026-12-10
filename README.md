@@ -4,6 +4,8 @@ Upload a resume, check the extracted profile, search job boards, and see how wel
 each job fits, with every verdict backed by quotes from the posting and your
 resume.
 
+Live demo: https://career-tracker.fly.dev
+
 - **Vue 3** frontend, **FastAPI** backend.
 - Jobs from LinkedIn, Indeed, SEEK, Google Jobs and Adzuna.
 - Hybrid retrieval (OpenAI embeddings in Chroma + BM25).
